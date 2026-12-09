@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guildhall eval results</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.04);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --muted-mark: #9c9c9c;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --muted-mark: #666666; --good-text: #53c556;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --muted-mark: #666666; --good-text: #53c556;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-top: 16px; }
+.card > .sub { margin-bottom: 12px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 16px; }
+.filters label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); }
+select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; }
+button { cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.legend label { color: var(--text-primary); cursor: pointer; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tile .name { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.tile .desc { color: var(--text-secondary); font-size: 12px; margin: 2px 0 10px; min-height: 2.9em; }
+.tile .figs { display: flex; gap: 18px; flex-wrap: wrap; }
+.fig .v { font-size: 24px; font-weight: 600; }
+.fig .l { color: var(--text-secondary); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 16px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+.best { font-weight: 700; }
+.help { color: var(--text-secondary); font-size: 12px; display: block; }
+.pill { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pill i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  font-size: 11px; font-weight: 700; color: #fff; }
+.pill.warning i { color: #0b0b0b; }
+tr.run { cursor: pointer; }
+tr.run:hover, tr.run:focus { background: var(--wash); outline: none; }
+tr.detail > td { background: var(--wash); }
+.dgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; padding: 8px 4px; }
+.dgrid h3 { font-size: 13px; margin: 0 0 6px; }
+.dgrid ul { margin: 0; padding-left: 18px; }
+.dgrid table td, .dgrid table th { padding: 4px 6px; }
+pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; margin: 0; }
+.bar-cell { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.bar-cell .b { height: 8px; border-radius: 0 4px 4px 0; background: var(--muted-mark); }
+svg { display: block; max-width: 100%; height: auto; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+svg .val { fill: var(--text-primary); }
+.tooltip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 12px; max-width: 280px; display: none; }
+.tooltip .tv { font-weight: 700; font-size: 13px; color: var(--text-primary); }
+.tooltip .tl { color: var(--text-secondary); }
+.tooltip .row { display: flex; gap: 6px; align-items: center; }
+.tooltip .key { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+.empty { padding: 40px 16px; text-align: center; color: var(--text-secondary); }
+.note { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+.tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main id="app"></main>
+<div class="tooltip" id="tip" role="status" aria-live="polite"></div>
+</div>
+<script id="guildeval-data" type="application/json">/*__GUILDEVAL_DATA__*/null</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("guildeval-data").textContent) || { batches: [], runs: [] };
+const SVGNS = "http://www.w3.org/2000/svg";
+const SHAPES = ["circle", "square", "triangle", "diamond"];
+
+// ---------------------------------------------------------------- helpers
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "style") n.setAttribute("style", v);
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return n;
+}
+function sv(tag, attrs, ...kids) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
+}
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const usd = v => v === null || v === undefined ? "–" : "$" + (v >= 100 ? v.toFixed(0) : v.toFixed(2));
+const pct = v => v === null || v === undefined ? "–" : Math.round(v * 100) + "%";
+const mins = s => s === null || s === undefined ? "–" : (s < 90 ? Math.round(s) + "s" : (s / 60).toFixed(1) + "m");
+const num = (v, d = 1) => v === null || v === undefined ? "–" : (Number.isInteger(v) ? String(v) : v.toFixed(d));
+const g = (o, path, dflt = null) => path.split(".").reduce((x, k) => (x === null || x === undefined ? undefined : x[k]), o) ?? dflt;
+
+// Colour follows the arm, assigned once from the full data set, never from what is filtered.
+const ARM_ORDER = (() => {
+  const seen = [];
+  for (const b of DATA.batches) for (const a of Object.keys(b.arms || {})) if (!seen.includes(a)) seen.push(a);
+  for (const r of DATA.runs) if (!seen.includes(r.arm)) seen.push(r.arm);
+  return seen;
+})();
+const armSlot = a => ARM_ORDER.indexOf(a);
+const armColor = a => { const i = armSlot(a); return i >= 0 && i < 4 ? `var(--series-${i + 1})` : "var(--muted-mark)"; };
+const armDesc = a => { for (const b of [...DATA.batches].reverse()) if (b.arms && b.arms[a]) return b.arms[a].description || ""; return ""; };
+const swatch = a => el("span", { class: "swatch", style: `background:${armColor(a)}` });
+
+// ---------------------------------------------------------------- tooltip
+const tip = document.getElementById("tip");
+function showTip(evt, lines) {
+  tip.replaceChildren(...lines.map(([value, label, color]) =>
+    el("div", { class: "row" }, color ? el("span", { class: "key", style: `background:${color}` }) : null,
+      el("span", { class: "tv" }, value), el("span", { class: "tl" }, label || ""))));
+  tip.style.display = "block";
+  const r = evt.target.getBoundingClientRect ? evt.target.getBoundingClientRect() : { left: 0, top: 0 };
+  const x = evt.clientX ?? (r.left + 10), y = evt.clientY ?? (r.top + 10);
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, x + 14) + "px";
+  tip.style.top = Math.max(8, y - h - 12) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function hoverable(node, lines) {
+  node.setAttribute("tabindex", "0");
+  node.addEventListener("pointermove", e => showTip(e, lines));
+  node.addEventListener("focus", e => showTip(e, lines));
+  node.addEventListener("pointerleave", hideTip);
+  node.addEventListener("blur", hideTip);
+  return node;
+}
+
+// ---------------------------------------------------------------- state
+const latestBatch = DATA.batches.length ? DATA.batches[DATA.batches.length - 1].batch_id : "all";
+const state = { batch: latestBatch, task: "all", arms: new Set(ARM_ORDER), sort: { key: "started_at", dir: -1 }, open: new Set() };
+const TASKS = [...new Set(DATA.runs.map(r => r.task))].sort();
+function filtered(opts = {}) {
+  return DATA.runs.filter(r =>
+    (opts.ignoreBatch || state.batch === "all" || r.batch_id === state.batch) &&
+    (state.task === "all" || r.task === state.task) &&
+    state.arms.has(r.arm));
+}
+const visibleArms = runs => ARM_ORDER.filter(a => state.arms.has(a) && runs.some(r => r.arm === a));
+
+// ---------------------------------------------------------------- metrics
+const indepOf = r => g(r, "process.test_independence.status", "n/a");
+const METRICS = [
+  { key: "runs", label: "Runs", fn: rs => rs.length, fmt: v => String(v) },
+  { key: "success", label: "Task success", help: "hidden tests all pass, no protected file touched", better: "high",
+    fn: rs => mean(rs.map(r => g(r, "outcome.task_success") ? 1 : 0)), fmt: pct },
+  { key: "pass", label: "Hidden tests passed", help: "mean share of hidden acceptance tests", better: "high",
+    fn: rs => mean(rs.map(r => g(r, "outcome.acceptance.rate", 0))), fmt: pct },
+  { key: "probes", label: "Report probes hit", help: "task-defined checks on the final report", better: "high",
+    fn: rs => { const v = rs.flatMap(r => Object.values(g(r, "outcome.probes", {}) || {})); return v.length ? mean(v.map(x => x ? 1 : 0)) : null; }, fmt: pct },
+  { key: "cost", label: "Cost per run (mean)", better: "low", fn: rs => mean(rs.map(r => g(r, "cost.total_usd", 0))), fmt: usd },
+  { key: "costmed", label: "Cost per run (median)", better: "low", fn: rs => median(rs.map(r => g(r, "cost.total_usd", 0))), fmt: usd },
+  { key: "costsuccess", label: "Cost per successful run", help: "total spend ÷ successful runs", better: "low",
+    fn: rs => { const s = rs.filter(r => g(r, "outcome.task_success")).length; return s ? rs.reduce((t, r) => t + g(r, "cost.total_usd", 0), 0) / s : null; }, fmt: usd },
+  { key: "wall", label: "Wall time (mean)", better: "low", fn: rs => mean(rs.map(r => g(r, "time.wall_seconds", 0))), fmt: mins },
+  { key: "turns", label: "Turns (mean)", better: "low", fn: rs => mean(rs.map(r => g(r, "time.turns", 0))), fmt: v => num(v) },
+  { key: "outtok", label: "Output tokens (mean)", better: "low", fn: rs => mean(rs.map(r => g(r, "cost.tokens.output", 0))), fmt: v => v === null ? "–" : Math.round(v).toLocaleString() },
+  { key: "dispatch", label: "Subagent dispatches (mean)", fn: rs => mean(rs.map(r => g(r, "process.dispatch_total", 0))), fmt: v => num(v) },
+  { key: "conc", label: "Peak concurrent subagents", help: "max across runs", fn: rs => rs.length ? Math.max(...rs.map(r => g(r, "process.max_concurrent_subagents", 0))) : null, fmt: v => num(v, 0) },
+  { key: "indep", label: "Test independence", help: "test author never read or wrote implementation", better: "high",
+    fn: rs => { const v = rs.filter(r => indepOf(r) !== "n/a"); return v.length ? mean(v.map(r => indepOf(r) === "independent" ? 1 : 0)) : null; },
+    fmt: pct, detail: rs => { const v = rs.filter(r => indepOf(r) !== "n/a"); return v.length ? `${v.filter(r => indepOf(r) === "independent").length} of ${v.length}` : ""; } },
+  { key: "tfirst", label: "Tests written first", better: "high",
+    fn: rs => { const v = rs.map(r => g(r, "process.tests_first")).filter(x => x !== null); return v.length ? mean(v.map(x => x ? 1 : 0)) : null; }, fmt: pct },
+  { key: "plan", label: "Plan file written", fn: rs => mean(rs.map(r => g(r, "process.plan_file") ? 1 : 0)), fmt: pct },
+  { key: "scope", label: "Runs with out-of-scope writes", better: "low",
+    fn: rs => rs.filter(r => (g(r, "scope.out_of_scope", []) || []).length || (g(r, "scope.protected_violations", []) || []).length).length, fmt: v => String(v) },
+  { key: "mainw", label: "Runs where main agent wrote code", help: "a contract breach for /quest; normal for plain arms",
+    fn: rs => rs.filter(r => (g(r, "process.main_agent_code_writes", []) || []).length).length, fmt: v => String(v) },
+  { key: "ask", label: "Questions attempted", help: "AskUserQuestion calls in unattended runs", better: "low",
+    fn: rs => rs.reduce((t, r) => t + g(r, "process.questions_asked", 0), 0), fmt: v => String(v) },
+  { key: "bad", label: "Runs not completed", help: "error, timeout, budget stop or refusal", better: "low",
+    fn: rs => rs.filter(r => r.status !== "completed").length, fmt: v => String(v) },
+  { key: "contam", label: "Contaminated runs", help: "unexpected plugins loaded, or the arm's plugin did not", better: "low",
+    fn: rs => rs.filter(r => g(r, "env.contaminated")).length, fmt: v => String(v) },
+];
+const metric = k => METRICS.find(m => m.key === k);
+
+// ---------------------------------------------------------------- status
+const STATUS = {
+  completed: ["good", "✓", "Completed"], error: ["critical", "✕", "Error"], crashed: ["critical", "✕", "No result"],
+  timeout: ["critical", "✕", "Timed out"], budget_exhausted: ["warning", "!", "Budget stop"], refusal: ["serious", "⊘", "Declined"],
+};
+function statusPill(s) {
+  const [kind, icon, label] = STATUS[s] || ["warning", "?", s];
+  return el("span", { class: `pill ${kind}` }, el("i", { style: `background:var(--${kind})`, "aria-hidden": "true" }, icon), label);
+}
+const yesNo = v => v === null || v === undefined ? "–" :
+  el("span", { class: "pill " + (v ? "good" : "critical") }, el("i", { style: `background:var(--${v ? "good" : "critical"})`, "aria-hidden": "true" }, v ? "✓" : "✕"), v ? "Yes" : "No");
+
+// ---------------------------------------------------------------- charts
+function hbarGroups(groups, { fmt, max, label, W = 640 }) {
+  // groups: [{label, items:[{arm, value, n}]}]; one bar per arm per group, 14px bars, 2px gap.
+  const left = Math.min(130, Math.round(W * 0.3)), right = 56, bar = 14, gap = 2, groupGap = 14;
+  let y = 4;
+  const nodes = [];
+  const top = max || Math.max(1e-9, ...groups.flatMap(gr => gr.items.map(i => i.value || 0)));
+  const x = v => left + (W - left - right) * (v / top);
+  for (const gr of groups) {
+    const h = gr.items.length * (bar + gap) - gap;
+    nodes.push(sv("text", { x: left - 8, y: y + h / 2 + 4, "text-anchor": "end" }, gr.label));
+    for (const it of gr.items) {
+      const w = Math.max(0, x(it.value || 0) - left);
+      const r = Math.min(4, w / 2);
+      const path = w <= 0 ? null : `M${left},${y} h${w - r} a${r},${r} 0 0 1 ${r},${r} v${bar - 2 * r} a${r},${r} 0 0 1 -${r},${r} h-${w - r} z`;
+      if (path) nodes.push(sv("path", { d: path, fill: armColor(it.arm) }));
+      nodes.push(sv("text", { x: left + w + 6, y: y + bar - 3, class: "val" }, it.value === null ? "–" : fmt(it.value)));
+      const hit = sv("rect", { x: left, y: y - 1, width: W - left, height: bar + 2, fill: "transparent" });
+      hoverable(hit, [[it.value === null ? "–" : fmt(it.value), `${label} · ${it.arm}`, armColor(it.arm)], [String(it.n), `run${it.n === 1 ? "" : "s"} · ${gr.label}`]]);
+      nodes.push(hit);
+      y += bar + gap;
+    }
+    y += groupGap - gap;
+  }
+  nodes.unshift(sv("line", { x1: left, x2: left, y1: 0, y2: y - groupGap + 4, stroke: "var(--axis)", "stroke-width": 1 }));
+  return sv("svg", { viewBox: `0 0 ${W} ${y}`, width: W, height: y, role: "img", "aria-label": label }, nodes);
+}
+
+function shapePath(shape, cx, cy, r) {
+  if (shape === "square") return `M${cx - r},${cy - r}h${2 * r}v${2 * r}h${-2 * r}z`;
+  if (shape === "triangle") return `M${cx},${cy - r * 1.2}L${cx + r * 1.15},${cy + r * 0.85}L${cx - r * 1.15},${cy + r * 0.85}z`;
+  if (shape === "diamond") return `M${cx},${cy - r * 1.3}L${cx + r * 1.3},${cy}L${cx},${cy + r * 1.3}L${cx - r * 1.3},${cy}z`;
+  return `M${cx - r},${cy}a${r},${r} 0 1 0 ${2 * r},0a${r},${r} 0 1 0 ${-2 * r},0`;
+}
+
+function scatter(runs, W = 640) {
+  const H = Math.round(Math.min(320, Math.max(220, W * 0.42))), L = 48, R = 16, T = 12, B = 36;
+  const maxCost = Math.max(0.01, ...runs.map(r => g(r, "cost.total_usd", 0)));
+  const niceMax = (() => { const p = Math.pow(10, Math.floor(Math.log10(maxCost))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= maxCost) return m * p; return 10 * p; })();
+  const x = v => L + (W - L - R) * v / niceMax, y = v => T + (H - T - B) * (1 - v);
+  const nodes = [];
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+    nodes.push(sv("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1 }));
+    nodes.push(sv("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end" }, Math.round(t * 100) + "%"));
+  }
+  for (let i = 0; i <= 4; i++) {
+    const v = niceMax * i / 4;
+    nodes.push(sv("text", { x: x(v), y: H - B + 16, "text-anchor": "middle" }, usd(v)));
+  }
+  nodes.push(sv("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "var(--axis)", "stroke-width": 1 }));
+  nodes.push(sv("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, "Cost per run"));
+  nodes.push(sv("text", { x: 12, y: T + (H - T - B) / 2, transform: `rotate(-90 12 ${T + (H - T - B) / 2})`, "text-anchor": "middle" }, "Hidden tests passed"));
+  for (const r of runs) {
+    const cx = x(g(r, "cost.total_usd", 0)), cy = y(g(r, "outcome.acceptance.rate", 0));
+    const shape = SHAPES[Math.max(0, armSlot(r.arm)) % SHAPES.length];
+    nodes.push(sv("path", { d: shapePath(shape, cx, cy, 5), fill: armColor(r.arm), stroke: "var(--surface-1)", "stroke-width": 2 }));
+    const hit = sv("circle", { cx, cy, r: 12, fill: "transparent" });
+    hoverable(hit, [[pct(g(r, "outcome.acceptance.rate", 0)), `hidden tests · ${r.arm}`, armColor(r.arm)],
+      [usd(g(r, "cost.total_usd", 0)), "cost"], [mins(g(r, "time.wall_seconds")), "wall time"], [r.task + " r" + r.repeat, STATUS[r.status] ? STATUS[r.status][2] : r.status]]);
+    hit.addEventListener("click", () => { state.open.add(r.run_id); render(); document.getElementById("row-" + cssId(r.run_id))?.scrollIntoView({ block: "center" }); });
+    nodes.push(hit);
+  }
+  return sv("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "Cost versus hidden-test pass rate, one mark per run" }, nodes);
+}
+
+function trendChart(series, { fmt, label, unitMax, W = 520 }) {
+  // series: [{arm, points:[{i, v, batch}]}], x = batch index
+  const H = 200, L = 44, R = 90, T = 10, B = 28;
+  const xs = [...new Set(series.flatMap(s => s.points.map(p => p.i)))].sort((a, b) => a - b);
+  const top = unitMax || Math.max(1e-9, ...series.flatMap(s => s.points.map(p => p.v)));
+  const x = i => xs.length < 2 ? (L + W - R) / 2 : L + (W - L - R) * (xs.indexOf(i) / (xs.length - 1));
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const nodes = [];
+  for (const t of [0, 0.5, 1]) {
+    nodes.push(sv("line", { x1: L, x2: W - R, y1: y(top * t), y2: y(top * t), stroke: "var(--grid)", "stroke-width": 1 }));
+    nodes.push(sv("text", { x: L - 6, y: y(top * t) + 4, "text-anchor": "end" }, fmt(top * t)));
+  }
+  for (const i of xs) {
+    const b = DATA.batches[i];
+    nodes.push(sv("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, (b.label || b.started_at.slice(5, 10)).slice(0, 14)));
+  }
+  for (const s of series) {
+    const pts = s.points.map(p => [x(p.i), y(p.v)]);
+    if (pts.length > 1) nodes.push(sv("path", { d: "M" + pts.map(p => p.join(",")).join("L"), fill: "none", stroke: armColor(s.arm), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    s.points.forEach((p, k) => {
+      nodes.push(sv("circle", { cx: pts[k][0], cy: pts[k][1], r: 4, fill: armColor(s.arm), stroke: "var(--surface-1)", "stroke-width": 2 }));
+      const hit = sv("circle", { cx: pts[k][0], cy: pts[k][1], r: 12, fill: "transparent" });
+      hoverable(hit, [[fmt(p.v), `${label} · ${s.arm}`, armColor(s.arm)], [p.batch.label || p.batch.batch_id, `${p.n} run${p.n === 1 ? "" : "s"}`]]);
+      nodes.push(hit);
+    });
+    const last = pts[pts.length - 1];
+    if (last) nodes.push(sv("text", { x: last[0] + 8, y: last[1] + 4, class: "val" }, s.arm));
+  }
+  return sv("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": label + " by batch" }, nodes);
+}
+
+function gantt(run) {
+  const tl = run.timeline || [];
+  if (!tl.length) return el("p", { class: "note" }, "No subagents ran.");
+  const end = Math.max(g(run, "time.wall_seconds", 0) || 0, ...tl.map(t => t.end), 1);
+  const W = 560, L = 150, R = 12, row = 18, H = tl.length * row + 26;
+  const x = s => L + (W - L - R) * s / end;
+  const nodes = [];
+  for (let i = 0; i <= 4; i++) {
+    const s = end * i / 4;
+    nodes.push(sv("line", { x1: x(s), x2: x(s), y1: 0, y2: H - 22, stroke: "var(--grid)", "stroke-width": 1 }));
+    nodes.push(sv("text", { x: x(s), y: H - 8, "text-anchor": "middle" }, mins(s)));
+  }
+  tl.forEach((t, i) => {
+    const y0 = i * row + 4;
+    nodes.push(sv("text", { x: L - 8, y: y0 + 10, "text-anchor": "end" }, t.agent_type));
+    const w = Math.max(3, x(t.end) - x(t.start));
+    const bar = sv("rect", { x: x(t.start), y: y0, width: w, height: 12, rx: 4, fill: t.finished ? "var(--muted-mark)" : "var(--warning)" });
+    nodes.push(bar);
+    const hit = sv("rect", { x: L, y: y0 - 2, width: W - L, height: row, fill: "transparent" });
+    hoverable(hit, [[mins(t.end - t.start), t.agent_type], [`${mins(t.start)} → ${mins(t.end)}`, t.finished ? "start → stop" : "no stop event"]]);
+    nodes.push(hit);
+  });
+  return sv("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", style: `max-width:${W}px`, role: "img", "aria-label": "Subagent timeline" }, nodes);
+}
+
+// ---------------------------------------------------------------- sections
+function header() {
+  const runs = DATA.runs.length, versions = [...new Set(DATA.runs.map(r => g(r, "env.claude_code_version")).filter(Boolean))];
+  return el("header", {},
+    el("div", {},
+      el("h1", {}, "Guildhall eval results"),
+      el("p", { class: "sub" }, `${runs} run${runs === 1 ? "" : "s"} across ${DATA.batches.length} batch${DATA.batches.length === 1 ? "" : "es"} · Claude Code ${versions.join(", ") || "?"} · generated ${DATA.generated_at.replace("T", " ").replace("+00:00", " UTC")}`)),
+    el("button", { onclick: () => {
+      const root = document.documentElement, dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      root.dataset.theme = dark ? "light" : "dark"; render();
+    } }, "Toggle theme"));
+}
+
+function filters() {
+  const batchSel = el("select", { "aria-label": "Batch", onchange: e => { state.batch = e.target.value; render(); } },
+    el("option", { value: "all", selected: state.batch === "all" }, "All batches"),
+    [...DATA.batches].reverse().map(b => el("option", { value: b.batch_id, selected: state.batch === b.batch_id },
+      `${b.started_at.replace("T", " ").slice(0, 16)}${b.label ? " · " + b.label : ""} (${b.runs})`)));
+  const taskSel = el("select", { "aria-label": "Task", onchange: e => { state.task = e.target.value; render(); } },
+    el("option", { value: "all" }, "All tasks"), TASKS.map(t => el("option", { value: t, selected: state.task === t }, t)));
+  const arms = el("div", { class: "legend", role: "group", "aria-label": "Arms" }, ARM_ORDER.map(a =>
+    el("label", { title: armDesc(a) },
+      el("input", { type: "checkbox", checked: state.arms.has(a), onchange: e => { e.target.checked ? state.arms.add(a) : state.arms.delete(a); render(); } }),
+      swatch(a), a)));
+  return el("div", { class: "filters" }, el("label", {}, "Batch", batchSel), el("label", {}, "Task", taskSel), arms);
+}
+
+function tiles(runs) {
+  return el("div", { class: "tiles" }, visibleArms(runs).map(a => {
+    const rs = runs.filter(r => r.arm === a);
+    return el("div", { class: "tile" },
+      el("div", { class: "name" }, swatch(a), a),
+      el("div", { class: "desc" }, armDesc(a)),
+      el("div", { class: "figs" },
+        el("div", { class: "fig" }, el("div", { class: "v" }, pct(metric("success").fn(rs))), el("div", { class: "l" }, "task success")),
+        el("div", { class: "fig" }, el("div", { class: "v" }, usd(metric("cost").fn(rs))), el("div", { class: "l" }, "per run")),
+        el("div", { class: "fig" }, el("div", { class: "v" }, mins(metric("wall").fn(rs))), el("div", { class: "l" }, "wall time"))));
+  }));
+}
+
+function scorecard(runs) {
+  const arms = visibleArms(runs);
+  const head = el("tr", {}, el("th", {}, "Metric"), arms.map(a => el("th", { class: "num" }, el("span", { class: "pill" }, swatch(a), a))));
+  const rows = METRICS.map(m => {
+    const vals = arms.map(a => m.fn(runs.filter(r => r.arm === a)));
+    const real = vals.filter(v => v !== null && v !== undefined);
+    const best = m.better && arms.length > 1 && real.length > 1 && new Set(real).size > 1 ? (m.better === "high" ? Math.max(...real) : Math.min(...real)) : null;
+    return el("tr", {}, el("td", {}, m.label, m.help ? el("span", { class: "help" }, m.help) : null),
+      vals.map((v, i) => el("td", { class: "num" + (best !== null && v === best ? " best" : "") }, m.fmt(v),
+        m.detail ? el("span", { class: "help" }, m.detail(runs.filter(r => r.arm === arms[i]))) : null)));
+  });
+  return el("section", { class: "card" }, el("h2", {}, "Scorecard"),
+    el("p", { class: "sub" }, "Bold marks the better value where direction is clear. Process rows describe how each arm worked, not whether that was good."),
+    el("div", { class: "scroll" }, el("table", {}, el("thead", {}, head), el("tbody", {}, rows))));
+}
+
+function byTask(runs, key, title, sub, max) {
+  const m = metric(key), arms = visibleArms(runs);
+  const tasks = [...new Set(runs.map(r => r.task))].sort();
+  const groups = tasks.map(t => ({ label: t, items: arms.map(a => { const rs = runs.filter(r => r.arm === a && r.task === t); return { arm: a, value: rs.length ? m.fn(rs) : null, n: rs.length }; }).filter(i => i.n) }));
+  return el("section", { class: "card" }, el("h2", {}, title), el("p", { class: "sub" }, sub), hbarGroups(groups, { fmt: m.fmt, max, label: m.label, W: chartWidth(true) }));
+}
+
+function costByAgent(runs) {
+  const arms = visibleArms(runs);
+  const agents = {};
+  for (const r of runs) for (const [agent, v] of Object.entries(g(r, "cost.by_agent", {}) || {})) {
+    agents[agent] = agents[agent] || {};
+    agents[agent][r.arm] = (agents[agent][r.arm] || 0) + (v.cost_usd_est || 0);
+  }
+  const perRun = (agent, a) => { const n = runs.filter(r => r.arm === a).length; return n ? (agents[agent][a] || 0) / n : 0; };
+  const order = Object.keys(agents).sort((x, y) => arms.reduce((s, a) => s + perRun(y, a), 0) - arms.reduce((s, a) => s + perRun(x, a), 0));
+  const top = Math.max(1e-9, ...order.flatMap(ag => arms.map(a => perRun(ag, a))));
+  const totals = Object.fromEntries(arms.map(a => [a, order.reduce((s, ag) => s + perRun(ag, a), 0)]));
+  const rows = order.map(ag => el("tr", {}, el("td", {}, ag),
+    arms.map(a => { const v = perRun(ag, a); return el("td", { class: "num" }, v ? el("div", { class: "bar-cell", title: `${pct(v / (totals[a] || 1))} of ${a}'s cost` },
+      el("span", { class: "b", style: `width:${Math.max(2, 90 * v / top)}px` }), usd(v)) : "–"); })));
+  return el("section", { class: "card" }, el("h2", {}, "Where the cost goes"),
+    el("p", { class: "sub" }, "Mean cost per run by agent. Real per-model cost, split across agents by token use: input and cache tokens are exact, subagent output tokens are a lower bound, so the split is an estimate."),
+    el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Agent"), arms.map(a => el("th", { class: "num" }, el("span", { class: "pill" }, swatch(a), a))))),
+      el("tbody", {}, rows, el("tr", {}, el("td", { class: "best" }, "Total"), arms.map(a => el("td", { class: "num best" }, usd(totals[a]))))))));
+}
+
+function trends() {
+  const runs = filtered({ ignoreBatch: true });
+  const arms = visibleArms(runs);
+  const idx = new Map(DATA.batches.map((b, i) => [b.batch_id, i]));
+  const mk = key => arms.map(a => ({ arm: a, points: DATA.batches.map((b, i) => {
+    const rs = runs.filter(r => r.arm === a && r.batch_id === b.batch_id);
+    return rs.length ? { i, v: metric(key).fn(rs), batch: b, n: rs.length } : null; }).filter(p => p && p.v !== null) })).filter(s => s.points.length);
+  const batchesWithData = new Set(runs.map(r => idx.get(r.batch_id)));
+  const body = batchesWithData.size < 2
+    ? el("p", { class: "note" }, "Trends appear once there are two or more batches. Each `guildeval.py run` makes a batch; label them (--label) so the x-axis reads as versions.")
+    : el("div", { class: "grid2" },
+      el("div", {}, el("h3", { class: "sub" }, "Task success"), trendChart(mk("success"), { fmt: pct, label: "Task success", unitMax: 1, W: chartWidth(true) })),
+      el("div", {}, el("h3", { class: "sub" }, "Cost per run (mean)"), trendChart(mk("cost"), { fmt: usd, label: "Cost per run", W: chartWidth(true) })));
+  return el("section", { class: "card" }, el("h2", {}, "Across batches"),
+    el("p", { class: "sub" }, "Uses every batch, filtered by task and arm. Compare like with like: a batch run on a different Claude Code version or model is a different experiment."), body);
+}
+
+function chartWidth(half) {
+  const app = document.getElementById("app");
+  const content = (app.clientWidth || 1120) - 32;   // main padding
+  const card = content - 34;                         // card padding + border
+  return Math.max(260, half && content >= 2 * 340 + 16 ? (content - 16) / 2 - 34 : card);
+}
+const cssId = s => s.replace(/[^a-zA-Z0-9_-]/g, "_");
+const COLUMNS = [
+  { key: "status", label: "Status", val: r => r.status, cell: r => statusPill(r.status) },
+  { key: "arm", label: "Arm", val: r => r.arm, cell: r => el("span", { class: "pill" }, swatch(r.arm), r.arm) },
+  { key: "task", label: "Task", val: r => r.task + r.repeat, cell: r => `${r.task} · r${r.repeat}` },
+  { key: "started_at", label: "Started", val: r => r.started_at, cell: r => (r.started_at || "").replace("T", " ").slice(0, 16) },
+  { key: "success", label: "Success", val: r => g(r, "outcome.task_success") ? 1 : 0, cell: r => yesNo(g(r, "outcome.task_success")) },
+  { key: "hidden", label: "Hidden tests", num: true, val: r => g(r, "outcome.acceptance.rate", 0), cell: r => `${g(r, "outcome.acceptance.passed", 0)}/${g(r, "outcome.acceptance.total", 0)}` },
+  { key: "cost", label: "Cost", num: true, val: r => g(r, "cost.total_usd", 0), cell: r => usd(g(r, "cost.total_usd", 0)) },
+  { key: "wall", label: "Time", num: true, val: r => g(r, "time.wall_seconds", 0), cell: r => mins(g(r, "time.wall_seconds")) },
+  { key: "disp", label: "Dispatches", num: true, val: r => g(r, "process.dispatch_total", 0), cell: r => String(g(r, "process.dispatch_total", 0)) },
+  { key: "indep", label: "Independence", val: r => indepOf(r), cell: r => indepOf(r) },
+  { key: "scope", label: "Scope issues", num: true, val: r => (g(r, "scope.out_of_scope", []) || []).length + (g(r, "scope.protected_violations", []) || []).length,
+    cell: r => String((g(r, "scope.out_of_scope", []) || []).length + (g(r, "scope.protected_violations", []) || []).length) },
+];
+
+function runsTable(runs) {
+  const col = COLUMNS.find(c => c.key === state.sort.key) || COLUMNS[3];
+  const sorted = [...runs].sort((a, b) => { const x = col.val(a), y = col.val(b); return (x > y ? 1 : x < y ? -1 : 0) * state.sort.dir; });
+  const head = el("tr", {}, COLUMNS.map(c => el("th", { class: c.num ? "num" : "", "aria-sort": state.sort.key === c.key ? (state.sort.dir > 0 ? "ascending" : "descending") : null },
+    el("button", { style: "border:0;background:none;padding:0;color:inherit;font:inherit", onclick: () => { state.sort = { key: c.key, dir: state.sort.key === c.key ? -state.sort.dir : -1 }; render(); } },
+      c.label + (state.sort.key === c.key ? (state.sort.dir > 0 ? " ↑" : " ↓") : "")))));
+  const body = [];
+  for (const r of sorted) {
+    const toggle = () => { state.open.has(r.run_id) ? state.open.delete(r.run_id) : state.open.add(r.run_id); render(); };
+    body.push(el("tr", { class: "run", id: "row-" + cssId(r.run_id), tabindex: "0", "aria-expanded": String(state.open.has(r.run_id)),
+      onclick: toggle, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
+      COLUMNS.map(c => el("td", { class: c.num ? "num" : "" }, c.cell(r)))));
+    if (state.open.has(r.run_id)) body.push(el("tr", { class: "detail" }, el("td", { colspan: COLUMNS.length }, detail(r))));
+  }
+  return el("section", { class: "card" }, el("h2", {}, "Runs"),
+    el("p", { class: "sub" }, "Click a row for the run's evidence: failing tests, dispatch order, subagent timeline, cost split, scope and the final report."),
+    el("div", { class: "scroll" }, el("table", {}, el("thead", {}, head), el("tbody", {}, body))));
+}
+
+function kv(pairs) {
+  return el("table", {}, el("tbody", {}, pairs.filter(p => p).map(([k, v]) => el("tr", {}, el("th", {}, k), el("td", {}, v)))));
+}
+const list = (items, empty = "none") => items && items.length ? el("ul", {}, items.map(i => el("li", {}, i))) : el("span", { class: "help" }, empty);
+
+function detail(r) {
+  const acc = g(r, "outcome.acceptance", {}) || {};
+  const ind = g(r, "process.test_independence", {}) || {};
+  const probes = Object.entries(g(r, "outcome.probes", {}) || {});
+  const models = Object.entries(g(r, "cost.by_model", {}) || {});
+  const agents = Object.entries(g(r, "cost.by_agent", {}) || {}).sort((a, b) => b[1].cost_usd_est - a[1].cost_usd_est);
+  const seq = g(r, "process.dispatch_sequence", []) || [];
+  const tools = Object.entries(g(r, "process.tool_calls", {}) || {});
+  return el("div", { class: "dgrid" },
+    el("div", {}, el("h3", {}, "Outcome"), kv([
+      ["Status", statusPill(r.status)],
+      ["Hidden tests", `${acc.passed || 0} of ${acc.total || 0}` + (acc.collection_error ? " (could not import)" : "")],
+      ["Visible suite", `${g(r, "outcome.visible_suite.passed", 0)} of ${g(r, "outcome.visible_suite.total", 0)}`],
+      probes.length ? ["Probes", el("span", {}, probes.map(([k, v]) => el("div", {}, yesNo(v), " ", k)))] : null,
+      ["Stop", `${g(r, "process.terminal_reason") || "–"} / ${g(r, "process.stop_reason") || "–"}`],
+    ]), el("h3", { style: "margin-top:10px" }, "Failing hidden tests"), list((acc.failed || []).map(f => f.split(".").slice(-2).join(".")))),
+    el("div", {}, el("h3", {}, "Process"), kv([
+      ["Independence", `${ind.status || "n/a"}${(ind.test_authors || []).length ? " · tests by " + ind.test_authors.join(", ") : ""}`],
+      ["Tests first", g(r, "process.tests_first") === null ? "–" : yesNo(g(r, "process.tests_first"))],
+      ["Plan file", yesNo(g(r, "process.plan_file"))],
+      ["Peak concurrency", String(g(r, "process.max_concurrent_subagents", 0))],
+      ["Questions", String(g(r, "process.questions_asked", 0))],
+      ["Guard denials", String(g(r, "process.guard_denials", 0))],
+      ["Main-agent code writes", list(g(r, "process.main_agent_code_writes", []))],
+    ]), (ind.evidence || []).length ? el("div", {}, el("h3", { style: "margin-top:10px" }, "Independence evidence"), list(ind.evidence)) : null),
+    el("div", {}, el("h3", {}, "Dispatch order"), seq.length ? el("table", {}, el("tbody", {}, seq.map(d => el("tr", {},
+      el("td", { class: "num" }, mins(d.t)), el("td", {}, d.subagent_type, d.model ? el("span", { class: "help" }, d.model) : null), el("td", { class: "help" }, d.description))))) : list([], "no dispatches"),
+      el("h3", { style: "margin-top:10px" }, "Subagent timeline"), gantt(r)),
+    el("div", {}, el("h3", {}, "Cost"), el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Model"), el("th", { class: "num" }, "Cost"), el("th", { class: "num" }, "Output tok"), el("th", { class: "num" }, "Cache read"))),
+      el("tbody", {}, models.map(([m, v]) => el("tr", {}, el("td", {}, m), el("td", { class: "num" }, usd(v.cost_usd)), el("td", { class: "num" }, (v.output || 0).toLocaleString()), el("td", { class: "num" }, (v.cache_read || 0).toLocaleString()))))),
+      el("table", { style: "margin-top:8px" }, el("thead", {}, el("tr", {}, el("th", {}, "Agent (estimate)"), el("th", { class: "num" }, "Cost"), el("th", { class: "num" }, "Msgs"))),
+        el("tbody", {}, agents.map(([a, v]) => el("tr", {}, el("td", {}, a), el("td", { class: "num" }, usd(v.cost_usd_est)), el("td", { class: "num" }, String(v.messages))))))),
+    el("div", {}, el("h3", {}, "Workspace"), kv([
+      ["Changed", list(g(r, "scope.changed", []))], ["Added", list(g(r, "scope.added", []))], ["Deleted", list(g(r, "scope.deleted", []))],
+      ["Out of scope", list(g(r, "scope.out_of_scope", []))], ["Protected touched", list(g(r, "scope.protected_violations", []))],
+      ["Lines", `+${g(r, "scope.lines_added", 0)} / −${g(r, "scope.lines_removed", 0)} · ${g(r, "scope.commits", 0)} commit(s)`],
+    ])),
+    el("div", {}, el("h3", {}, "Tool calls by agent"), el("table", {}, el("tbody", {}, tools.map(([a, t]) => el("tr", {}, el("td", {}, a),
+      el("td", { class: "help" }, Object.entries(t).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(" · ")))))),
+      el("h3", { style: "margin-top:10px" }, "Environment"), kv([
+        ["Claude Code", g(r, "env.claude_code_version") || "–"], ["Model", `${g(r, "env.model_main") || "–"} (asked: ${g(r, "env.model_requested") || "default"})`],
+        ["Plugin source", (g(r, "env.plugin_sources", []) || []).map(s => s.kind === "ref" ? `${s.ref}@${(s.sha || "").slice(0, 7)}` : `${s.path.split("/").slice(-1)[0]}@${(s.sha || "").slice(0, 7)}${s.dirty ? "+dirty" : ""}`).join(", ") || "none"],
+        ["Loaded", `${g(r, "env.skills_loaded", 0)} skills, ${g(r, "env.agents_loaded", 0)} agents`],
+        ["Contaminated", yesNo(g(r, "env.contaminated"))],
+      ]), (r.notes || []).length ? list(r.notes) : null),
+    el("div", { style: "grid-column:1/-1" }, el("h3", {}, "Final report (excerpt)"), el("pre", {}, r.final_report_excerpt || "(empty)")));
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const app = document.getElementById("app");
+  if (!DATA.runs.length) {
+    app.replaceChildren(header(), el("div", { class: "card empty" },
+      el("p", {}, "No scored runs yet."), el("pre", {}, "python3 evals/guildeval.py run --label baseline\npython3 evals/guildeval.py dashboard")));
+    return;
+  }
+  const runs = filtered();
+  const batch = DATA.batches.find(b => b.batch_id === state.batch);
+  const parts = [header(), filters()];
+  if (batch && batch.skipped_for_budget && batch.skipped_for_budget.length)
+    parts.push(el("p", { class: "note" }, `This batch hit its budget cap and skipped ${batch.skipped_for_budget.length} run(s).`));
+  if (!runs.length) parts.push(el("div", { class: "card empty" }, "No runs match these filters."));
+  else parts.push(tiles(runs), scorecard(runs),
+    el("section", { class: "card" }, el("h2", {}, "Cost against outcome"),
+      el("p", { class: "sub" }, "One mark per run; shape and colour both name the arm. Up and to the left is better. Click a mark to open the run."), scatter(runs, chartWidth(false))),
+    el("div", { class: "grid2" },
+      byTask(runs, "pass", "Hidden tests passed, by task", "Mean share of hidden acceptance tests passing.", 1),
+      byTask(runs, "cost", "Cost per run, by task", "Mean total cost.")),
+    costByAgent(runs), trends(), runsTable(runs));
+  app.replaceChildren(...parts);
+}
+render();
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+</script>
+</body>
+</html>

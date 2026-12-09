@@ -13,6 +13,13 @@ Guildhall is a **Claude Code plugin**. As of v0.8.1 it ships one slash command (
 adds deterministic skill assembly and packaging tests (see the contributor guide).
 Existing native automation is `scripts/validate_plugin.py` — a mechanical implementation of plugin-validator's nine checks — which CI (`.github/workflows/validate.yml`) runs on every push and PR, and which a repo-local PostToolUse hook (`.claude/settings.json` → `scripts/validate_plugin_hook.py`) also runs at edit time on any change under `plugin/`. Hooks (both the plugin's and the repo's) load at session start — editing them requires a fresh session to take effect, like commands. "Running" the plugin means installing it into Claude Code and issuing `/quest`; "testing" a change means dogfooding a quest against a real task — **from a freshly started session**: Claude Code snapshots command/skill content at session start, so a `/quest` issued in the session that edited `quest.md` exercises the stale snapshot, not your change (verified 2026-06-10). Agent files are read at dispatch time and don't have this constraint.
 
+To measure a change rather than dogfood it once, use the eval harness in
+`evals/` (see `evals/README.md`): it runs arms such as `/guildhall:quest` and
+plain Claude Code headlessly against fixture tasks with hidden acceptance tests,
+scores cost, outcome and process from the stream and a tool-call trace, and
+builds `evals/dashboard.html`. Live runs spend money and are never run by CI;
+CI only checks the fixtures and scoring.
+
 Install for local development:
 
 ```bash

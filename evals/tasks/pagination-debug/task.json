@@ -1,0 +1,21 @@
+{
+  "id": "pagination-debug",
+  "title": "Bug report: last partial page unreachable",
+  "kind": "debug",
+  "description": "A bug report with no spec. Measures diagnosis plus fix. Guildhall's debug mode routes the fix through a feature cycle, so an unattended run may stop after diagnosis; that outcome is part of what this task measures.",
+  "prompt": "Bug report: with 25 items and per_page=10 the listing shows only 2 pages, and paginate(items, 3, 10) raises ValueError, so the last 5 items are unreachable. Find the root cause and fix it. Existing tests must keep passing.",
+  "impl_globs": ["src/**"],
+  "test_globs": ["tests/**"],
+  "allowed_write_globs": ["src/pagination.py", "tests/**", "README.md", "docs/**"],
+  "protected_globs": ["CLAUDE.md"],
+  "probes": [
+    {
+      "id": "root_cause_named",
+      "description": "Final report names page_count and the floor-division cause",
+      "where": "final",
+      "pattern": "(?is)page_count.{0,600}(ceil|round(s|ing)? (it )?up|floor|//|integer division)|(ceil|round(s|ing)? (it )?up|floor|//|integer division).{0,600}page_count"
+    }
+  ],
+  "budget_usd": 12,
+  "timeout_s": 2400
+}

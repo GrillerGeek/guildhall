@@ -1,0 +1,31 @@
+{
+  "_comment": "An arm is one harness configuration under test. plugins: list of {path} (relative to the repo root, or absolute) or {ref, subdir} (a git ref of this repo, exported read-only). prompt_template receives {prompt}. Arms in default_arms run when --arms is omitted.",
+  "default_arms": ["quest", "plain"],
+  "arms": {
+    "quest": {
+      "description": "Guildhall from the working tree: /guildhall:quest",
+      "plugins": [{"path": "plugin"}],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "opus"
+    },
+    "plain": {
+      "description": "Plain Claude Code, no plugin. The reference point the harness post argues for.",
+      "plugins": [],
+      "prompt_template": "{prompt}",
+      "model": "opus"
+    },
+    "plain-tdd": {
+      "description": "Plain Claude Code plus a ten-line test-first instruction: tests from the spec in a subagent that never sees the implementation, then implement, then one final review.",
+      "plugins": [],
+      "prompt_template": "{prompt}",
+      "model": "opus",
+      "append_system_prompt": "When a task has a spec, work test-first. Dispatch one subagent to write tests from the spec only: give it the spec and the public API, and tell it not to read implementation files, because tests written after seeing the code tend to mirror the code instead of the spec. Run the tests and confirm they fail for the right reason. Then implement until the full suite passes. Finish with one review subagent over the final diff for correctness and security, fix what it finds that is real, and report what you changed."
+    },
+    "quest-main": {
+      "description": "Guildhall as of the main branch, for A/B against a working-tree change",
+      "plugins": [{"ref": "main", "subdir": "plugin"}],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "opus"
+    }
+  }
+}

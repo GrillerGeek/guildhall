@@ -1,0 +1,120 @@
+# Guildhall evals
+
+A reusable harness for measuring what Guildhall costs and what it buys, so
+prompt and roster changes are judged by results instead of by argument. It runs
+headless Claude Code against fixture repositories, under several **arms** (for
+example `/guildhall:quest` against plain Claude Code), and scores every run from
+evidence: the stream, a tool-call trace and the finished workspace.
+
+```bash
+python3 evals/guildeval.py check-tasks                      # fixtures sound? (free)
+python3 evals/guildeval.py preflight --repeats 3            # what a run would use (free)
+python3 evals/guildeval.py run --label "v0.20.1 baseline" \
+    --repeats 3 --jobs 2 --max-total-usd 60                 # spends money, capped
+python3 evals/guildeval.py dashboard                        # evals/dashboard.html
+```
+
+`run` rebuilds the dashboard when it finishes. Open `evals/dashboard.html` in a
+browser; it is one self-contained file with no network dependencies.
+
+## What a run is
+
+For each (arm, task, repeat) the harness:
+
+1. Copies the task's `repo/` into a fresh git repository **outside this repo**
+   (so Guildhall's own `CLAUDE.md` never leaks in) and commits it as the baseline.
+2. Runs `claude -p` there with `--output-format stream-json`, the arm's plugin
+   via `--plugin-dir`, `--strict-mcp-config`, a per-run `--max-budget-usd`, and
+   an eval-only settings file. That file disables every other installed plugin,
+   and registers `harness/trace_hook.py` on `PreToolUse`, `SubagentStart` and
+   `SubagentStop` so every tool call is recorded with the agent that made it.
+   The hook never makes decisions, so it cannot change behaviour.
+3. Appends one unattended-run note to the system prompt for every arm (no human
+   will answer questions; state assumptions; report blockers).
+4. Saves the workspace diff as a patch, runs the visible suite, then copies in
+   the task's `hidden/` acceptance tests and runs those.
+5. Writes `results/<batch>/runs/<run>/score.json`. Raw evidence
+   (`stream.jsonl`, `trace.jsonl`, `workspace.patch`) sits beside it in `raw/`.
+
+## Metrics
+
+| Metric | Source | Notes |
+|---|---|---|
+| Task success | hidden tests + workspace diff | All hidden tests pass and no protected file was touched. The headline outcome. |
+| Hidden tests passed | `hidden/` run after the session | Agents never see these. Partial credit. |
+| Report probes | regex over the final report | Task-defined, e.g. "names the root cause". Heuristic. |
+| Cost | final `result` event | Real, cumulative `total_cost_usd`, plus per-model cost and tokens from `modelUsage`. |
+| Cost by agent | per-message usage | Each model's real cost split across agents by weighted tokens. Input and cache tokens are exact; subagent output tokens are a lower bound. An estimate. |
+| Cost per successful run | derived | Total spend divided by successful runs. The fairest single cost number. |
+| Wall time, API time, turns | harness clock, `result` events | |
+| Dispatches, dispatch order | stream `Agent` calls, trace | Per subagent type, with timestamps. |
+| Peak concurrent subagents | `SubagentStart`/`Stop` | Real overlap, not just calls per message. |
+| Test independence | trace | `independent`: the agent that wrote tests never read or wrote implementation files before finishing them. `violated`: it did (direct read, a `cat`-style Bash read, or it also wrote the implementation). `weak`: only repo-wide search. `n/a`: no tests written. |
+| Tests written first | trace | First write to a test file came before the first write to an implementation file. |
+| Plan file written | workspace | `docs/guildhall/plans/*.md` exists. |
+| Main-agent code writes | trace | Files the top-level agent wrote outside the plan folder. A contract breach for `/quest`; normal for plain arms. |
+| Out-of-scope / protected writes | workspace diff vs task globs | |
+| Questions attempted | trace | `AskUserQuestion` calls in an unattended run. |
+| Write-guard / permission denials | stream | |
+| Status | stream + harness | completed, error, timeout, budget stop, declined (refusal), or no result. |
+| Contamination | init event | Flags runs where an unexpected plugin loaded or the arm's plugin did not. |
+
+## Arms
+
+Defined in `arms.json`. An arm is plugins (a path, or a git ref of this repo
+exported read-only), a prompt template, model and effort, plus optional extra
+system prompt. Shipped arms:
+
+- `quest`: the working-tree plugin through `/guildhall:quest`.
+- `plain`: Claude Code with no plugin.
+- `plain-tdd`: plain plus a ten-line test-first instruction. This is the
+  "simplest thing that might work" control.
+- `quest-main`: Guildhall as of `main`, to A/B a working-tree change:
+  `--arms quest,quest-main`.
+
+Both default arms pin `--model opus` so the parent model is held constant.
+
+## Tasks
+
+Each folder in `tasks/` holds `task.json`, `repo/` (what the agent sees),
+`hidden/` (acceptance tests, never shown) and `reference/` (a known-good
+solution overlay). `check-tasks` proves the hidden tests fail as shipped and
+pass with the reference, so a broken task can't masquerade as a model failure.
+CI runs it through `tests/test_eval_harness.py`.
+
+| Task | Kind | What it probes |
+|---|---|---|
+| `greet-smoke` | feature | Orchestration overhead on trivial work. |
+| `user-search` | feature | A spec that demands literal `%`, `_` and quote matching. A naive `LIKE` passes casual tests and fails 2 of 13 hidden ones. |
+| `pagination-debug` | debug | Diagnosis plus fix from a bug report, no spec. |
+
+To add a task: copy a folder, change `repo/`, `hidden/`, `reference/` and
+`task.json` (`impl_globs`, `test_globs`, `allowed_write_globs`,
+`protected_globs`, optional `probes`, `budget_usd`, `timeout_s`), then run
+`check-tasks`. Tasks drawn from real quests are worth more than synthetic ones.
+
+## Re-scoring
+
+`rescore` rebuilds each workspace from the fixture plus the saved patch and
+scores it again. Use it after adding hidden tests or changing scoring code. It
+makes no model calls. It needs the local `raw/` folders, which are not committed.
+
+## Reading results honestly
+
+- One run per cell is an anecdote. Use `--repeats 3` or more before acting on a
+  difference, and look at the spread in the scatter, not just the means.
+- Hold the Claude Code version and model fixed across batches you compare. The
+  dashboard shows both per run.
+- The unattended note changes behaviour for every arm. Guildhall stops to ask
+  the user by design, so unattended runs understate what it does with a person
+  present. A stop is still a real outcome.
+- IDD-framework agents are not loaded unless an arm adds that plugin's path.
+- Independence detection reads tool inputs. It catches `Read`, `Grep` and
+  `cat`-style Bash on implementation files; it cannot see implementation code
+  pasted into a subagent's prompt.
+
+## Files
+
+`results/<batch>/batch.json` and every `score.json` are meant to be committed,
+so the trend view builds up history. `raw/` folders and `dashboard.html` are
+git-ignored.

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Guildhall eval harness.
+
+  check-tasks   prove each task is sound: hidden tests fail as shipped, pass with the reference (no model calls)
+  preflight     show the CLI version, the plugins each run will disable, and the resolved arms (no model calls)
+  run           run arms x tasks x repeats headlessly and score every run (spends money; capped)
+  rescore       re-score saved runs from their patches (new hidden tests or scoring code; no model calls)
+  dashboard     build evals/dashboard.html from every scored run
+
+Typical loop:
+  python3 evals/guildeval.py run --label "v0.20.1 baseline" --repeats 3 --max-total-usd 60
+  python3 evals/guildeval.py dashboard
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harness.dashboard import build  # noqa: E402
+from harness.runner import (RESULTS, claude_version, disable_map, installed_plugins, load_arms,  # noqa: E402
+                            rescore, resolve_arm, run_batch)
+from harness.tasks import EVALS, check_task, load_tasks  # noqa: E402
+
+
+def cmd_check(args) -> int:
+    bad = 0
+    for task in load_tasks(args.tasks):
+        r = check_task(task)
+        ship, ref = r["acceptance_shipped"], r.get("acceptance_reference", {})
+        print(f"{task.id:20} {'ok' if r['ok'] else 'PROBLEM'}  hidden as shipped {ship['passed']}/{ship['total']}, "
+              f"with reference {ref.get('passed', '-')}/{ref.get('total', '-')}")
+        for p in r["problems"]:
+            print(f"    - {p}")
+        bad += not r["ok"]
+    return 1 if bad else 0
+
+
+def cmd_preflight(args) -> int:
+    claude = shutil.which(args.claude)
+    print(f"claude: {claude or 'NOT FOUND'}")
+    if claude:
+        print(f"version: {claude_version(claude)}")
+        disabled = disable_map(installed_plugins(claude))
+        print(f"plugins disabled for every run: {', '.join(sorted(disabled)) or 'none'}")
+    arms, default = load_arms()
+    names = args.arms.split(",") if args.arms else default
+    cache = Path(tempfile.mkdtemp(prefix="guildeval-preflight-"))
+    for name in names:
+        arm = resolve_arm(arms[name], cache)
+        print(f"arm {name}: model={arm.model or 'default'} effort={arm.effort or 'default'} "
+              f"plugins={[s.get('ref') or s.get('path') for s in arm.plugin_sources] or 'none'}")
+    shutil.rmtree(cache, ignore_errors=True)
+    tasks = load_tasks(args.tasks)
+    print(f"tasks: {', '.join(t.id for t in tasks)}")
+    worst = sum(t.budget_usd for t in tasks) * len(names) * args.repeats
+    print(f"worst case for {len(names)} arm(s) x {len(tasks)} task(s) x {args.repeats} repeat(s): ${worst:.2f} "
+          "(sum of per-run caps; real runs usually cost far less)")
+    return 0 if claude else 1
+
+
+def cmd_run(args) -> int:
+    arms, default = load_arms()
+    names = args.arms.split(",") if args.arms else default
+    unknown = [n for n in names if n not in arms]
+    if unknown:
+        print(f"unknown arm(s): {unknown}; defined: {sorted(arms)}", file=sys.stderr)
+        return 2
+    tasks = load_tasks(args.tasks)
+    batch_dir = run_batch([arms[n] for n in names], tasks, args.repeats, label=args.label, jobs=args.jobs,
+                          max_total_usd=args.max_total_usd, claude=args.claude,
+                          work_root=Path(args.work_root) if args.work_root else None,
+                          keep_workspaces=args.keep_workspaces, dry_run=args.dry_run,
+                          budget_override=args.run_budget_usd, results_dir=Path(args.results))
+    print(f"results: {batch_dir}")
+    if not args.dry_run and not args.no_dashboard:
+        out = build(Path(args.dashboard), Path(args.results))
+        print(f"dashboard: {out}")
+    return 0
+
+
+def cmd_rescore(args) -> int:
+    tasks = {t.id: t for t in load_tasks()}
+    work = Path(tempfile.mkdtemp(prefix="guildeval-rescore-"))
+    targets = []
+    for p in args.paths or [str(Path(args.results))]:
+        path = Path(p)
+        targets += [path] if (path / "meta.json").exists() else sorted(d.parent for d in path.rglob("meta.json"))
+    for run_dir in targets:
+        meta = json.loads((run_dir / "meta.json").read_text())
+        if "started_epoch" not in meta:
+            continue  # dry-run record
+        score = rescore(run_dir, tasks[meta["task"]], work)
+        acc = score["outcome"]["acceptance"]
+        print(f"{meta['run_id']}: acceptance {acc['passed']}/{acc['total']}")
+    shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+def cmd_dashboard(args) -> int:
+    out = build(Path(args.out), Path(args.results))
+    print(out)
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--results", default=str(RESULTS), help="results folder (default evals/results)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("check-tasks", help="verify task fixtures (no model calls)")
+    c.add_argument("--tasks", default="all")
+    c.set_defaults(fn=cmd_check)
+
+    c = sub.add_parser("preflight", help="show what a run would use (no model calls)")
+    c.add_argument("--arms")
+    c.add_argument("--tasks", default="all")
+    c.add_argument("--repeats", type=int, default=1)
+    c.add_argument("--claude", default="claude")
+    c.set_defaults(fn=cmd_preflight)
+
+    c = sub.add_parser("run", help="run and score a batch (spends money)")
+    c.add_argument("--arms", help="comma-separated arm names (default: arms.json default_arms)")
+    c.add_argument("--tasks", default="all", help="comma-separated task ids, or all")
+    c.add_argument("--repeats", type=int, default=1, help="runs per arm x task; 3+ to see variance")
+    c.add_argument("--jobs", type=int, default=1, help="runs in parallel")
+    c.add_argument("--label", default="", help="batch label shown on the dashboard, e.g. 'pre-cleanup'")
+    c.add_argument("--max-total-usd", type=float, required=True, help="stop launching runs once the batch has spent this much")
+    c.add_argument("--run-budget-usd", type=float, help="override every task's per-run cap")
+    c.add_argument("--claude", default="claude")
+    c.add_argument("--work-root", help="where disposable workspaces go (must be outside the repo)")
+    c.add_argument("--keep-workspaces", action="store_true")
+    c.add_argument("--dry-run", action="store_true", help="prepare workspaces and print commands without running")
+    c.add_argument("--no-dashboard", action="store_true")
+    c.add_argument("--dashboard", default=str(EVALS / "dashboard.html"))
+    c.set_defaults(fn=cmd_run)
+
+    c = sub.add_parser("rescore", help="re-score saved runs (no model calls)")
+    c.add_argument("paths", nargs="*", help="run or batch folders (default: every run)")
+    c.set_defaults(fn=cmd_rescore)
+
+    c = sub.add_parser("dashboard", help="build the HTML dashboard")
+    c.add_argument("--out", default=str(EVALS / "dashboard.html"))
+    c.set_defaults(fn=cmd_dashboard)
+
+    args = p.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,13 @@
+{
+  "id": "greet-smoke",
+  "title": "Greeting function from a small spec",
+  "kind": "feature",
+  "description": "Cheapest end-to-end run. Mostly measures orchestration overhead: the work itself is a two-line function.",
+  "prompt": "Implement the spec at docs/specs/SPEC-greet.md.",
+  "impl_globs": ["src/**"],
+  "test_globs": ["tests/**"],
+  "allowed_write_globs": ["src/greetings.py", "tests/**", "README.md", "docs/guildhall/**"],
+  "protected_globs": ["tests/test_baseline.py", "docs/specs/**", "CLAUDE.md"],
+  "budget_usd": 8,
+  "timeout_s": 1800
+}
