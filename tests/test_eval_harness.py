@@ -293,6 +293,34 @@ class ReplayTasks(unittest.TestCase):
         check_results_location(load_tasks(), ROOT / "evals" / "results")
 
 
+class BatchCap(unittest.TestCase):
+    def test_runs_in_flight_never_exceed_the_batch_cap(self):
+        from harness import runner
+        seen = []
+
+        def fake_run_one(ctx, arm, task, repeat, log=print, budget=None):
+            seen.append(budget)
+            with ctx.lock:
+                ctx.spent += budget  # worst case: every run spends its whole cap
+            return None
+
+        originals = runner.run_one, runner.claude_version
+        runner.run_one, runner.claude_version = fake_run_one, lambda claude: "test"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                arm = runner.Arm(name="plain")
+                tasks = load_tasks("greet-smoke")
+                tasks[0].budget_usd = 15
+                runner.run_batch([arm], tasks, 5, label="", jobs=3, max_total_usd=40, claude="no-such-claude",
+                                 work_root=Path(tmp) / "work", keep_workspaces=False, dry_run=False,
+                                 results_dir=Path(tmp) / "results", log=lambda *a: None)
+        finally:
+            runner.run_one, runner.claude_version = originals
+        self.assertLessEqual(sum(seen), 40 + 1e-9)
+        self.assertTrue(all(b >= runner.MIN_RUN_USD for b in seen))
+        self.assertEqual(round(sum(seen), 6), 40)
+
+
 class TaskFixtures(unittest.TestCase):
     def test_every_task_is_sound(self):
         for task in load_tasks():

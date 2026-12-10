@@ -154,7 +154,7 @@ def main(argv=None) -> int:
     c.add_argument("--repeats", type=int, default=1, help="runs per arm x task; 3+ to see variance")
     c.add_argument("--jobs", type=int, default=1, help="runs in parallel")
     c.add_argument("--label", default="", help="batch label shown on the dashboard, e.g. 'pre-cleanup'")
-    c.add_argument("--max-total-usd", type=float, required=True, help="stop launching runs once the batch has spent this much")
+    c.add_argument("--max-total-usd", type=float, required=True, help="hard cap: each run gets at most what the batch has left after runs in flight")
     c.add_argument("--run-budget-usd", type=float, help="override every task's per-run cap")
     c.add_argument("--claude", default="claude")
     c.add_argument("--work-root", help="where disposable workspaces go (must be outside the repo)")

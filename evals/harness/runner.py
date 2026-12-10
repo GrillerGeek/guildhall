@@ -20,6 +20,7 @@ from .scoring import score_run, workspace_patch
 from .tasks import EVALS, GIT_ENV, Task, prepare_workspace, task_env
 
 REPO = EVALS.parent
+MIN_RUN_USD = 1.0  # a run with less than this left in the batch is skipped, not started starved
 RESULTS = EVALS / "results"
 HOOK = Path(__file__).resolve().parent / "trace_hook.py"
 ALLOWED_TOOLS = "Bash Read Write Edit MultiEdit Glob Grep Agent Task TodoWrite Skill NotebookEdit"
@@ -168,10 +169,11 @@ class BatchContext:
     dry_run: bool = False
     budget_override: float | None = None
     spent: float = 0.0
+    reserved: float = 0.0  # per-run caps of runs in flight: spent + reserved never exceeds the batch cap
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
-def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> dict | None:
+def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print, budget: float | None = None) -> dict | None:
     run_id = f"{arm.name}__{task.id}__r{repeat}"
     run_dir = ctx.batch_dir / "runs" / run_id
     raw = run_dir / "raw"
@@ -184,7 +186,8 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
     trace_path = raw / "trace.jsonl"
     settings_path = raw / "settings.json"
     settings_path.write_text(json.dumps(run_settings(trace_path, ctx.disabled_plugins), indent=2))
-    budget = ctx.budget_override or task.budget_usd
+    planned_budget = ctx.budget_override or task.budget_usd
+    budget = planned_budget if budget is None else budget
     cmd = build_command(ctx.claude, arm, task, settings_path, budget)
     meta = {
         "run_id": run_id, "batch_id": ctx.batch_id, "batch_label": ctx.label, "arm": arm.name,
@@ -192,6 +195,7 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
         "model": arm.model, "effort": arm.effort, "plugin_paths": arm.plugin_paths,
         "plugin_sources": arm.plugin_sources, "claude_version": ctx.claude_version,
         "harness_sha": ctx.harness_sha, "budget_usd": budget, "command": cmd,
+        "budget_trimmed_from": planned_budget if budget < planned_budget else None,
         "provision_seconds": provision_seconds, "task_source": task.source,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
@@ -302,21 +306,30 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         "dry_run": dry_run,
     }
     (batch_dir / "batch.json").write_text(json.dumps(batch_meta, indent=2))
-    log(f"batch {batch_id}: {len(plan)} run(s), {jobs} at a time, stop launching at ${max_total_usd:.2f}")
+    log(f"batch {batch_id}: {len(plan)} run(s), {jobs} at a time, hard cap ${max_total_usd:.2f}")
 
     skipped = []
 
     def guarded(item):
         arm, task, r = item
+        # Each run reserves its cap at launch and gets no more than the batch has left, so the
+        # batch total stays under max_total_usd even with runs in flight (to the precision of
+        # the CLI's own --max-budget-usd enforcement).
         with ctx.lock:
-            if ctx.spent >= max_total_usd:
+            remaining = max_total_usd - ctx.spent - ctx.reserved
+            budget = min(budget_override or task.budget_usd, remaining)
+            if budget < MIN_RUN_USD:
                 skipped.append(f"{arm.name}__{task.id}__r{r}")
                 return None
+            ctx.reserved += budget
         try:
-            return run_one(ctx, arm, task, r, log)
+            return run_one(ctx, arm, task, r, log, budget=budget)
         except Exception as exc:  # a broken run must not sink the batch
             log(f"FAILED {arm.name}__{task.id}__r{r}: {exc!r}")
             return None
+        finally:
+            with ctx.lock:
+                ctx.reserved -= budget
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         for _ in as_completed([pool.submit(guarded, item) for item in plan]):
