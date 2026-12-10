@@ -293,6 +293,20 @@ class ReplayTasks(unittest.TestCase):
         check_results_location(load_tasks(), ROOT / "evals" / "results")
 
 
+class TestsInsideSourceFolders(unittest.TestCase):
+    def test_reading_a_colocated_test_file_is_not_reading_the_implementation(self):
+        task = Task(id="t", title="t", kind="bugfix", prompt="p", root=Path("/nowhere"),
+                    impl_globs=["src/**"], test_globs=["**/*.test.ts"])
+        trace = [
+            {"hook_event_name": "PreToolUse", "_ts": 1.0, "agent_id": "a1", "agent_type": "guildhall:test-author",
+             "tool_name": "Read", "tool_input": {"file_path": f"{WS}/src/lib/clip.test.ts"}},
+            {"hook_event_name": "PreToolUse", "_ts": 2.0, "agent_id": "a1", "agent_type": "guildhall:test-author",
+             "tool_name": "Write", "tool_input": {"file_path": f"{WS}/src/lib/clip.test.ts", "content": "x"}},
+        ]
+        result = analyze_trace(trace, [WS], task, ["src/lib/clip.ts"], 0.0)
+        self.assertEqual(result["test_independence"]["status"], "independent")
+
+
 class BatchCap(unittest.TestCase):
     def test_runs_in_flight_never_exceed_the_batch_cap(self):
         from harness import runner

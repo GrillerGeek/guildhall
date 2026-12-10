@@ -284,12 +284,12 @@ def analyze_trace(trace: list[dict], workspace_roots: list[str], task: Task, imp
                 writes.append((ts, key, label, rel))
         elif name == "Read":
             rel = _rel(ti.get("file_path"), workspace_roots)
-            if rel and (rel in impl_files or matches_any(rel, task.impl_globs)):
+            if rel and not matches_any(rel, task.test_globs) and (rel in impl_files or matches_any(rel, task.impl_globs)):
                 reads.append((ts, key, label, rel, "direct", name))
         elif name == "Grep":
             rel = _rel(ti.get("path"), workspace_roots) or "."
             content = ti.get("output_mode") == "content"
-            if rel in impl_files or rel in impl_dirs or matches_any(rel, task.impl_globs):
+            if not matches_any(rel, task.test_globs) and (rel in impl_files or rel in impl_dirs or matches_any(rel, task.impl_globs)):
                 reads.append((ts, key, label, f"grep {rel}", "direct" if content else "indirect", name))
             elif rel in (".", ""):
                 reads.append((ts, key, label, "repo-wide grep", "indirect", name))
@@ -490,8 +490,9 @@ def score_run(meta: dict, raw_dir: Path, workspace: Path, task: Task) -> dict:
     stream = parse_stream(read_jsonl(raw_dir / "stream.jsonl"))
     trace = read_jsonl(raw_dir / "trace.jsonl")
     base = meta["base_sha"]
-    impl_files = sorted(p.relative_to(task.repo).as_posix() for p in task.repo.rglob("*")
-                        if p.is_file() and matches_any(p.relative_to(task.repo).as_posix(), task.impl_globs))
+    # Test files can sit inside implementation folders (src/**/*.test.ts): reading them is not reading the implementation.
+    impl_files = sorted(rel for rel in (p.relative_to(task.repo).as_posix() for p in task.repo.rglob("*") if p.is_file())
+                        if matches_any(rel, task.impl_globs) and not matches_any(rel, task.test_globs))
     roots = sorted({meta["workspace"], str(Path(meta["workspace"]).resolve())}, key=len, reverse=True)
     process = analyze_trace(trace, roots, task, impl_files, meta.get("started_epoch") or 0.0)
     scope = workspace_scope(workspace, base, task)
