@@ -29,7 +29,18 @@ def collect(results_dir: Path = RESULTS) -> dict:
                 score = json.loads(score_path.read_text())
             except ValueError:
                 continue
-            batch_runs.append({k: score.get(k) for k in RUN_FIELDS})
+            run = {k: score.get(k) for k in RUN_FIELDS}
+            quality_path = score_path.parent / "quality.json"
+            if quality_path.exists():
+                try:
+                    quality = json.loads(quality_path.read_text())
+                    judge = quality.get("judge") or {}
+                    run["quality"] = {"tests_check": quality.get("tests_check"), "summary": quality.get("summary"),
+                                      "cost_usd": quality.get("cost_usd"),
+                                      "judge": {k: judge.get(k) for k in ("status", "tests", "docs", "report", "findings")}}
+                except ValueError:
+                    pass
+            batch_runs.append(run)
         if not batch_runs:
             continue
         runs.extend(batch_runs)

@@ -307,8 +307,9 @@ _FAILED = re.compile(r"^FAILED \((.*)\)$", re.M)
 
 
 def _result(total: int, passed: int, failures: int, errors: int, skipped: int, failed: list[str],
-            exit_code: int | None, collection_error: bool) -> dict:
+            exit_code: int | None, collection_error: bool, passed_ids: list[str] | None = None) -> dict:
     return {
+        "passed_ids": passed_ids or [],
         "total": total,
         "passed": passed,
         "failures": failures,
@@ -336,9 +337,10 @@ def parse_unittest(output: str, exit_code: int) -> dict:
     if skipped:
         counts["skipped"] = int(skipped.group(1))
     failed_names = [r["where"] for r in _RESULT_LINE.finditer(output) if r["status"] in ("FAIL", "ERROR")]
+    passed_names = [r["where"] for r in _RESULT_LINE.finditer(output) if r["status"] == "ok"]
     passed = max(total - counts["failures"] - counts["errors"] - counts["skipped"], 0)
     return _result(total, passed, counts["failures"], counts["errors"], counts["skipped"], failed_names,
-                   exit_code, total == 0 and exit_code != 0)
+                   exit_code, total == 0 and exit_code != 0, passed_names)
 
 
 def parse_vitest(report: dict | None, exit_code: int, cwd: Path) -> dict:
@@ -346,7 +348,7 @@ def parse_vitest(report: dict | None, exit_code: int, cwd: Path) -> dict:
     if not report:
         return _result(0, 0, 0, 0, 0, [], exit_code, True)
     passed = failures = skipped = errors = 0
-    failed, load_errors = [], []
+    failed, load_errors, passed_ids = [], [], []
     for file_result in report.get("testResults", []):
         name = file_result.get("name", "")
         try:
@@ -362,13 +364,15 @@ def parse_vitest(report: dict | None, exit_code: int, cwd: Path) -> dict:
             status = a.get("status")
             if status == "passed":
                 passed += 1
+                passed_ids.append(f"{name} > {a.get('fullName') or a.get('title')}")
             elif status == "failed":
                 failures += 1
                 failed.append(f"{name} > {a.get('fullName') or a.get('title')}")
             else:
                 skipped += 1
     total = passed + failures + skipped
-    result = _result(total, passed, failures, errors, skipped, failed, exit_code, bool(load_errors) and total == 0)
+    result = _result(total, passed, failures, errors, skipped, failed, exit_code, bool(load_errors) and total == 0,
+                     passed_ids)
     result["ok"] = exit_code == 0 and total > 0 and not load_errors and failures == 0
     return result
 
@@ -378,10 +382,11 @@ _CARGO_TEST = re.compile(r"^test (?P<name>\S+) \.\.\. (?P<status>ok|FAILED|ignor
 
 def parse_cargo(output: str, exit_code: int) -> dict:
     passed = failures = skipped = 0
-    failed = []
+    failed, passed_ids = [], []
     for m in _CARGO_TEST.finditer(output):
         if m["status"] == "ok":
             passed += 1
+            passed_ids.append(m["name"])
         elif m["status"] == "FAILED":
             failures += 1
             failed.append(m["name"])
@@ -390,7 +395,7 @@ def parse_cargo(output: str, exit_code: int) -> dict:
     total = passed + failures + skipped
     compile_error = bool(re.search(r"^error(\[E\d+\])?:", output, re.M)) and total == 0
     return _result(total, passed, failures, 1 if compile_error else 0, skipped, failed, exit_code,
-                   compile_error or (total == 0 and exit_code != 0))
+                   compile_error or (total == 0 and exit_code != 0), passed_ids)
 
 
 def _argv(command: list[str] | str, report: Path) -> list[str]:

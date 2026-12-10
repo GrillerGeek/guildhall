@@ -5,6 +5,8 @@
   preflight     show the CLI version, the plugins each run will disable, and the resolved arms (no model calls)
   run           run arms x tasks x repeats headlessly and score every run (spends money; capped)
   rescore       re-score saved runs from their patches (new hidden tests or scoring code; no model calls)
+  quality       check each run's own tests and have a blind reviewer judge tests, docs, report and
+                the problems it raised (the reviewer is a model call: capped)
   dashboard     build evals/dashboard.html from every scored run
 
 Typical loop:
@@ -28,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness.dashboard import build  # noqa: E402
-from harness.runner import (claude_version, disable_map, installed_plugins, load_arms,  # noqa: E402
+from harness.runner import (assess, claude_version, disable_map, installed_plugins, load_arms,  # noqa: E402
                             rescore, resolve_arm, run_batch)
 from harness.tasks import EVALS, check_task, load_tasks  # noqa: E402
 
@@ -98,7 +100,8 @@ def cmd_run(args) -> int:
                           max_total_usd=args.max_total_usd, claude=args.claude,
                           work_root=Path(args.work_root) if args.work_root else None,
                           keep_workspaces=args.keep_workspaces, dry_run=args.dry_run,
-                          budget_override=args.run_budget_usd, results_dir=results_dir(args))
+                          budget_override=args.run_budget_usd, results_dir=results_dir(args),
+                          judge_budget=args.judge_budget_usd if args.quality else None)
     print(f"results: {batch_dir}")
     if not args.dry_run and not args.no_dashboard:
         out = build(dashboard_path(args, args.dashboard), results_dir(args))
@@ -121,6 +124,43 @@ def cmd_rescore(args) -> int:
         acc = score["outcome"]["acceptance"]
         print(f"{meta['run_id']}: acceptance {acc['passed']}/{acc['total']}")
     shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+def run_dirs(args) -> list[Path]:
+    targets = []
+    for p in args.paths or [str(results_dir(args))]:
+        path = Path(p)
+        targets += [path] if (path / "meta.json").exists() else sorted(d.parent for d in path.rglob("meta.json"))
+    return [t for t in targets if (t / "score.json").exists()]
+
+
+def cmd_quality(args) -> int:
+    tasks = {t.id: t for t in load_tasks("all", tasks_dir(args))}
+    claude = shutil.which(args.claude) or args.claude
+    disabled = disable_map(installed_plugins(claude)) if shutil.which(claude) else {}
+    work = Path(tempfile.mkdtemp(prefix="guildeval-quality-"))
+    spent = 0.0
+    for run_dir in run_dirs(args):
+        if (run_dir / "quality.json").exists() and not args.force:
+            print(f"{run_dir.name}: already assessed (use --force to redo)")
+            continue
+        judge = not args.no_judge
+        if judge and spent + args.judge_budget_usd > args.max_total_usd:
+            print(f"{run_dir.name}: skipped, the cap leaves ${args.max_total_usd - spent:.2f}")
+            continue
+        meta = json.loads((run_dir / "meta.json").read_text())
+        out = assess(run_dir, tasks[meta["task"]], work, claude=claude, disabled=disabled,
+                     judge_budget=args.judge_budget_usd, judge=judge)
+        spent += out["cost_usd"]
+        tc = out["tests_check"]
+        print(f"{run_dir.name}: tests {tc['status']}"
+              + (f" ({tc['tests_written']} written, detect change {tc['detects_change']}, "
+                 f"pass on real fix {tc['pass_rate_on_real_fix']})" if tc["status"] == "measured" else "")
+              + (f"; judge {out.get('summary') or out['judge'].get('status')}" if judge else "")
+              + f"; ${out['cost_usd']:.2f}")
+    shutil.rmtree(work, ignore_errors=True)
+    print(f"spent ${spent:.2f}")
     return 0
 
 
@@ -162,11 +202,23 @@ def main(argv=None) -> int:
     c.add_argument("--dry-run", action="store_true", help="prepare workspaces and print commands without running")
     c.add_argument("--no-dashboard", action="store_true")
     c.add_argument("--dashboard", help="dashboard path (default <suite>/dashboard.html)")
+    c.add_argument("--quality", action="store_true", help="assess each run after it finishes (see quality); "
+                   "the judge's cost counts toward --max-total-usd")
+    c.add_argument("--judge-budget-usd", type=float, default=2.0, help="cap per judge call")
     c.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("rescore", help="re-score saved runs (no model calls)")
     c.add_argument("paths", nargs="*", help="run or batch folders (default: every run)")
     c.set_defaults(fn=cmd_rescore)
+
+    c = sub.add_parser("quality", help="assess saved runs: own-test checks plus a blind reviewer (capped)")
+    c.add_argument("paths", nargs="*", help="run or batch folders (default: every run)")
+    c.add_argument("--max-total-usd", type=float, required=True, help="hard cap on judge spending")
+    c.add_argument("--judge-budget-usd", type=float, default=2.0, help="cap per judge call")
+    c.add_argument("--no-judge", action="store_true", help="only the deterministic test checks (free)")
+    c.add_argument("--force", action="store_true", help="assess runs that already have quality.json")
+    c.add_argument("--claude", default="claude")
+    c.set_defaults(fn=cmd_quality)
 
     c = sub.add_parser("dashboard", help="build the HTML dashboard")
     c.add_argument("--out", help="output path (default <suite>/dashboard.html)")

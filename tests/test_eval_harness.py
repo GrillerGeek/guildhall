@@ -307,6 +307,42 @@ class TestsInsideSourceFolders(unittest.TestCase):
         self.assertEqual(result["test_independence"]["status"], "independent")
 
 
+class Quality(unittest.TestCase):
+    def test_test_ids_map_back_to_files(self):
+        from harness.quality import belongs
+        self.assertTrue(belongs("apps/api/src/__tests__/x.test.ts > x works", ["apps/api/src/__tests__/x.test.ts"], "vitest"))
+        self.assertTrue(belongs("src/a.test.ts (failed to load)", ["src/a.test.ts"], "vitest"))
+        self.assertFalse(belongs("src/ab.test.ts > y", ["src/a.test.ts"], "vitest"))
+        self.assertTrue(belongs("test_progress.ProgressTests.test_x", ["tests/test_progress.py"], "unittest"))
+        self.assertTrue(belongs("tests.test_userdb.T.test_y", ["tests/test_userdb.py"], "unittest"))
+        self.assertTrue(belongs("unittest.loader._FailedTest.test_progress", ["tests/test_progress.py"], "unittest"))
+        self.assertFalse(belongs("test_portable.P.test_z", ["tests/test_progress.py"], "unittest"))
+
+    def test_verdict_parsing_and_summary(self):
+        from harness.quality import parse_verdict, summarize
+        text = 'Here you go\n```json\n{"tests": {"score": 4}, "docs": {"score": 5, "needed": false}, ' \
+               '"report": {"score": 3}, "findings": [' \
+               '{"verified": "confirmed", "severity": "high", "action": "escalated"},' \
+               '{"verified": "confirmed", "severity": "low", "action": "fixed"},' \
+               '{"verified": "false", "severity": "critical", "action": "mentioned"}]}\n```'
+        verdict = parse_verdict(text)
+        self.assertEqual(summarize(verdict), {
+            "tests_score": 4, "docs_score": 5, "docs_needed": False, "report_score": 3, "findings": 3,
+            "confirmed": 2, "confirmed_serious": 1, "confirmed_serious_escalated": 1, "false_alarms": 1})
+        self.assertIsNone(parse_verdict("no json here"))
+
+    def test_process_files_are_hidden_from_the_reviewer(self):
+        from harness.quality import strip_process_files
+        diff = ("diff --git a/docs/guildhall/plans/p.md b/docs/guildhall/plans/p.md\n+plan\n"
+                "diff --git a/src/a.py b/src/a.py\n+code\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "docs/guildhall/plans").mkdir(parents=True)
+            kept = strip_process_files(Path(tmp), diff)
+            self.assertFalse((Path(tmp) / "docs/guildhall").exists())
+        self.assertNotIn("plan", kept)
+        self.assertIn("src/a.py", kept)
+
+
 class BatchCap(unittest.TestCase):
     def test_runs_in_flight_never_exceed_the_batch_cap(self):
         from harness import runner

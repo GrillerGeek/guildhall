@@ -220,6 +220,24 @@ const METRICS = [
     help: "replay tasks whose source change predates the model's training cutoff; 'unknown' when the cutoff is not on file",
     fn: rs => rs.filter(r => g(r, "env.training_overlap.status") === "possible").length, fmt: v => String(v),
     detail: rs => { const u = rs.filter(r => g(r, "env.training_overlap.status") === "unknown").length; return u ? `${u} unknown` : ""; } },
+  { key: "qtests", label: "Own tests catch the change", better: "high",
+    help: "share of runs whose new tests fail on the original code",
+    fn: rs => { const v = rs.map(r => g(r, "quality.tests_check")).filter(t => t && t.status === "measured"); return v.length ? mean(v.map(t => t.detects_change ? 1 : 0)) : null; }, fmt: pct },
+  { key: "qfix", label: "Own tests agree with the shipped fix",
+    help: "lower when tests pin the run's internals, or when they cover fixes beyond the shipped change; the reviewer reads which",
+    fn: rs => { const v = rs.map(r => g(r, "quality.tests_check.pass_rate_on_real_fix")).filter(x => x !== null && x !== undefined); return v.length ? mean(v) : null; }, fmt: pct },
+  { key: "jtests", label: "Test quality (reviewer, 1-5)", better: "high",
+    fn: rs => { const v = rs.map(r => g(r, "quality.summary.tests_score")).filter(x => typeof x === "number"); return v.length ? mean(v) : null; }, fmt: v => v.toFixed(1) },
+  { key: "jdocs", label: "Docs quality (reviewer, 1-5)", better: "high",
+    fn: rs => { const v = rs.map(r => g(r, "quality.summary.docs_score")).filter(x => typeof x === "number"); return v.length ? mean(v) : null; }, fmt: v => v.toFixed(1) },
+  { key: "jreport", label: "Report accuracy (reviewer, 1-5)", better: "high",
+    fn: rs => { const v = rs.map(r => g(r, "quality.summary.report_score")).filter(x => typeof x === "number"); return v.length ? mean(v) : null; }, fmt: v => v.toFixed(1) },
+  { key: "jserious", label: "Confirmed serious issues beyond the task", better: "high",
+    help: "high or critical, checked in the code by the reviewer; fixed or escalated",
+    fn: rs => rs.reduce((t, r) => t + (g(r, "quality.summary.confirmed_serious", 0) || 0), 0), fmt: v => String(v),
+    detail: rs => { const e = rs.reduce((t, r) => t + (g(r, "quality.summary.confirmed_serious_escalated", 0) || 0), 0); return e ? `${e} escalated` : ""; } },
+  { key: "jfalse", label: "False alarms raised", better: "low",
+    fn: rs => rs.reduce((t, r) => t + (g(r, "quality.summary.false_alarms", 0) || 0), 0), fmt: v => String(v) },
   { key: "regress", label: "Runs that broke visible tests", help: "tests passing at the snapshot that fail after the run", better: "low",
     fn: rs => rs.filter(r => (g(r, "outcome.visible_suite.regressions", []) || []).length).length, fmt: v => String(v) },
 ];
@@ -553,7 +571,30 @@ function detail(r) {
         r.task_source && r.task_source.repo ? ["Replays", `${r.task_source.repo}@${(r.task_source.fix_commit || "").slice(0, 7)} (${r.task_source.date || "undated"})`] : null,
         r.task_source && r.task_source.repo ? ["Training overlap", `${g(r, "env.training_overlap.status") || "–"}` + (g(r, "env.training_overlap.cutoff") ? ` · cutoff ${g(r, "env.training_overlap.cutoff")}` : "")] : null,
       ]), (r.notes || []).length ? list(r.notes) : null),
+    quality(r),
     el("div", { style: "grid-column:1/-1" }, el("h3", {}, "Final report (excerpt)"), el("pre", {}, r.final_report_excerpt || "(empty)")));
+}
+
+function quality(r) {
+  const q = r.quality;
+  if (!q) return el("div", { style: "grid-column:1/-1" }, el("h3", {}, "Quality"), el("span", { class: "help" }, "not assessed (guildeval.py quality)"));
+  const tc = q.tests_check || {}, j = q.judge || {}, s = q.summary || {};
+  const fmtScore = (o) => o && typeof o.score === "number" ? `${o.score}/5 · ${o.notes || ""}` : "–";
+  const findings = (j.findings || []).map(f => el("tr", {},
+    el("td", {}, f.verified || "–"), el("td", {}, f.severity || "–"), el("td", {}, f.action || "–"),
+    el("td", {}, f.summary || "", f.evidence ? el("span", { class: "help" }, f.evidence) : null)));
+  return el("div", { style: "grid-column:1/-1" }, el("h3", {}, "Quality"),
+    el("div", { class: "dgrid" },
+      el("div", {}, kv([
+        ["Own tests", tc.status === "measured" ? `${tc.tests_written} written · ${tc.detects_change ? "fail" : "do not fail"} on the original code · ${tc.pass_rate_on_real_fix === null ? "–" : pct(tc.pass_rate_on_real_fix)} pass on the real fix` : `${tc.status || "–"}${tc.reason ? " · " + tc.reason : ""}`],
+        ["Tests (reviewer)", fmtScore(j.tests)],
+        ["Docs (reviewer)", fmtScore(j.docs) + (j.docs && j.docs.needed === false ? " (none needed)" : "")],
+        ["Report (reviewer)", fmtScore(j.report)],
+        ["Reviewer cost", q.cost_usd ? usd(q.cost_usd) : "–"],
+      ])),
+      el("div", {}, el("h3", {}, `Issues raised beyond the task (${s.confirmed || 0} confirmed, ${s.false_alarms || 0} false)`),
+        findings.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Verified"), el("th", {}, "Severity"), el("th", {}, "Action"), el("th", {}, "Issue"))), el("tbody", {}, findings))
+          : el("span", { class: "help" }, j.status === "ok" ? "none" : (j.status || "not judged")))));
 }
 
 // ---------------------------------------------------------------- render

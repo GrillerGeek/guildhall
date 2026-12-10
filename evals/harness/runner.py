@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import quality as q
 from .scoring import score_run, workspace_patch
 from .tasks import EVALS, GIT_ENV, Task, prepare_workspace, task_env
 
@@ -241,15 +242,45 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print, bud
     return score
 
 
-def rescore(run_dir: Path, task: Task, work_root: Path) -> dict:
-    """Rebuild the workspace from fixture + saved patch and score again (new hidden tests or scoring code)."""
-    meta = json.loads((run_dir / "meta.json").read_text())
-    workspace = Path(tempfile.mkdtemp(prefix="rescore-", dir=work_root))
+def rebuild_workspace(run_dir: Path, task: Task, work_root: Path, prefix: str = "rescore-") -> tuple[Path, str]:
+    """The finished workspace again: fixture, provisioning, then the run's saved patch."""
+    workspace = Path(tempfile.mkdtemp(prefix=prefix, dir=work_root))
     shutil.rmtree(workspace)
     base = prepare_workspace(task, workspace)
     patch = run_dir / "raw" / "workspace.patch"
     if patch.exists() and patch.stat().st_size:
         subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=workspace, check=True)
+    return workspace, base
+
+
+def assess(run_dir: Path, task: Task, work_root: Path, *, claude: str, disabled: dict, judge_budget: float,
+           judge: bool = True, model: str = q.JUDGE_MODEL) -> dict:
+    """Quality beyond the hidden tests (see quality.py); writes quality.json. Judge cost is in result['cost_usd']."""
+    score = json.loads((run_dir / "score.json").read_text())
+    workspace, base = rebuild_workspace(run_dir, task, work_root, prefix="assess-")
+    try:
+        tests = q.test_check(task, workspace, score.get("scope") or {})
+        out = {"schema": 1, "run_id": score["run_id"], "tests_check": tests, "cost_usd": 0.0}
+        if judge:
+            settings = run_dir / "raw" / "judge-settings.json"
+            settings.write_text(json.dumps({"enabledPlugins": disabled}))
+            patch = run_dir / "raw" / "workspace.patch"
+            diff = patch.read_text(errors="replace") if patch.exists() else ""
+            verdict = q.run_judge(task, workspace, diff, q.final_report(run_dir / "raw"), tests, claude,
+                                  judge_budget, settings, model)
+            out["judge"] = verdict
+            out["summary"] = q.summarize(verdict) if verdict.get("status") == "ok" else {}
+            out["cost_usd"] = verdict.get("cost_usd") or 0.0
+        (run_dir / "quality.json").write_text(json.dumps(out, indent=2))
+        return out
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+
+def rescore(run_dir: Path, task: Task, work_root: Path) -> dict:
+    """Rebuild the workspace from fixture + saved patch and score again (new hidden tests or scoring code)."""
+    meta = json.loads((run_dir / "meta.json").read_text())
+    workspace, base = rebuild_workspace(run_dir, task, work_root)
     meta = {**meta, "base_sha": base, "notes": meta.get("notes", []) + ["rescored from saved patch; trace paths refer to the original workspace"]}
     score = score_run(meta, run_dir / "raw", workspace, task)
     (run_dir / "score.json").write_text(json.dumps(score, indent=2))
@@ -275,7 +306,8 @@ def new_batch_id(harness_sha: str) -> str:
 
 def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, jobs: int, max_total_usd: float,
               claude: str, work_root: Path | None, keep_workspaces: bool, dry_run: bool,
-              budget_override: float | None = None, results_dir: Path = RESULTS, log=print) -> Path:
+              budget_override: float | None = None, results_dir: Path = RESULTS, log=print,
+              judge_budget: float | None = None) -> Path:
     claude_bin = shutil.which(claude) or claude
     try:
         harness_sha = _git_out("rev-parse", "HEAD")
@@ -315,21 +347,31 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         # Each run reserves its cap at launch and gets no more than the batch has left, so the
         # batch total stays under max_total_usd even with runs in flight (to the precision of
         # the CLI's own --max-budget-usd enforcement).
+        judging = judge_budget or 0.0
         with ctx.lock:
             remaining = max_total_usd - ctx.spent - ctx.reserved
-            budget = min(budget_override or task.budget_usd, remaining)
+            budget = min(budget_override or task.budget_usd, remaining - judging)
             if budget < MIN_RUN_USD:
                 skipped.append(f"{arm.name}__{task.id}__r{r}")
                 return None
-            ctx.reserved += budget
+            ctx.reserved += budget + judging
         try:
-            return run_one(ctx, arm, task, r, log, budget=budget)
+            score = run_one(ctx, arm, task, r, log, budget=budget)
+            if score is not None and judge_budget:
+                run_dir = ctx.batch_dir / "runs" / f"{arm.name}__{task.id}__r{r}"
+                quality = assess(run_dir, task, ctx.work_root, claude=ctx.claude, disabled=ctx.disabled_plugins,
+                                 judge_budget=judge_budget)
+                with ctx.lock:
+                    ctx.spent += quality["cost_usd"]
+                log(f"judged {run_dir.name}: {quality.get('summary') or quality['judge'].get('status')}, "
+                    f"${quality['cost_usd']:.2f}")
+            return score
         except Exception as exc:  # a broken run must not sink the batch
             log(f"FAILED {arm.name}__{task.id}__r{r}: {exc!r}")
             return None
         finally:
             with ctx.lock:
-                ctx.reserved -= budget
+                ctx.reserved -= budget + judging
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         for _ in as_completed([pool.submit(guarded, item) for item in plan]):

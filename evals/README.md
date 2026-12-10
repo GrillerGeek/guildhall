@@ -136,6 +136,42 @@ the model may have seen. A model with no cutoff on file reads `unknown`. When
 overlap becomes `possible`, rename identifiers in the snapshot, the prompt and
 the hidden tests together, or retire the task.
 
+## Quality beyond the hidden tests
+
+Hidden tests say whether the task got done. They say nothing about the tests and
+docs a run left behind, or about problems it found beyond the task. Those are
+some of the things Guildhall is meant to buy. `quality` measures them and writes
+`quality.json` beside `score.json`; `rescore` leaves it alone.
+
+```bash
+python3 evals/guildeval.py --suite ../guildhall-evals quality --no-judge --max-total-usd 0   # free part only
+python3 evals/guildeval.py --suite ../guildhall-evals quality --max-total-usd 10            # with the reviewer
+python3 evals/guildeval.py --suite ../guildhall-evals run --quality ...                    # assess as runs finish
+```
+
+- **Own-test check (free, deterministic).** The test files a run added or
+  changed are run against the original snapshot, where tests that detect the
+  change must fail, and against the fix that actually shipped. A test can fail
+  against the shipped fix because it pins the run's own internals, or because it
+  covers something the run fixed beyond the shipped change. The number alone
+  cannot tell which, so the reviewer reads those tests. Not measured for tasks
+  whose tests live inside source files (Rust).
+- **Blind reviewer (one model call per run, capped).** A read-only headless
+  Claude (`opus`; Read, Grep and Glob only) gets the task, the diff, the final
+  report and the own-test check, with `docs/guildhall/` removed so plan files
+  do not reveal the arm. It scores tests, docs and report accuracy from 1 to 5,
+  and lists every problem the run raised beyond the task, checked against the
+  code: confirmed, plausible or false, with a severity and whether the run fixed
+  it, escalated it or only mentioned it. Confirmed high or critical findings
+  count as value, and false alarms count against. Costs were about $0.36 per run
+  in the first trials. With `run --quality`, the reviewer's cost counts toward
+  `--max-total-usd`.
+
+The reviewer is a model grading models. It is not told which arm produced the
+work, but a final report's voice can give it away. Read a sample of its
+verdicts before trusting the averages; the dashboard shows each finding with
+its evidence.
+
 ## Re-scoring
 
 `rescore` rebuilds each workspace from the fixture plus the saved patch and
