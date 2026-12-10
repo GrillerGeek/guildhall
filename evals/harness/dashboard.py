@@ -12,7 +12,8 @@ RESULTS = EVALS / "results"
 
 # Fields the dashboard reads; anything else stays on disk to keep the page light.
 RUN_FIELDS = ["run_id", "batch_id", "batch_label", "arm", "task", "task_kind", "repeat", "started_at", "status",
-              "env", "outcome", "cost", "time", "process", "scope", "timeline", "final_report_excerpt", "notes"]
+              "env", "outcome", "cost", "time", "process", "scope", "timeline", "final_report_excerpt", "notes",
+              "task_source"]
 
 
 def collect(results_dir: Path = RESULTS) -> dict:

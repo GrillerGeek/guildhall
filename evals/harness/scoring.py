@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import SCHEMA_VERSION
-from .tasks import IGNORED_GLOBS, Task, git, install_hidden_tests, matches_any, run_tests
+from .tasks import EVALS, IGNORED_GLOBS, Task, git, install_hidden_tests, matches_any, run_acceptance, run_visible
 
 PLAN_GLOBS = ["docs/guildhall/**"]
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -336,6 +336,9 @@ def analyze_trace(trace: list[dict], workspace_roots: list[str], task: Task, imp
     test_writes = [w for w in writes if is_test(w[3])]
     impl_writes = [w for w in writes if is_impl(w[3]) and not is_test(w[3])]
     independence = {"status": "n/a", "evidence": [], "test_authors": []}
+    if task.inline_tests:
+        independence["evidence"] = ["tests live inside source files for this task: independence is not measurable from writes"]
+        test_writes = []
     if test_writes:
         authors = sorted({w[1] for w in test_writes})
         labels = sorted({w[2] for w in test_writes})
@@ -374,13 +377,15 @@ def analyze_trace(trace: list[dict], workspace_roots: list[str], task: Task, imp
 
 # ---------------------------------------------------------------- workspace
 
-EXCLUDES = [f":(exclude,glob){g}" for g in IGNORED_GLOBS]
+def pathspec_excludes(task: Task | None = None) -> list[str]:
+    return [f":(exclude,glob){g}" for g in (task.excludes if task else IGNORED_GLOBS)]
 
 
 def workspace_scope(workspace: Path, base: str, task: Task) -> dict:
-    git(workspace, "add", "-A", "--", ".", *EXCLUDES, check=False)
-    status = git(workspace, "diff", "--cached", "--name-status", "--no-renames", base, "--", ".", *EXCLUDES, check=False).stdout
-    numstat = git(workspace, "diff", "--cached", "--numstat", "--no-renames", base, "--", ".", *EXCLUDES, check=False).stdout
+    excludes = pathspec_excludes(task)
+    git(workspace, "add", "-A", "--", ".", *excludes, check=False)
+    status = git(workspace, "diff", "--cached", "--name-status", "--no-renames", base, "--", ".", *excludes, check=False).stdout
+    numstat = git(workspace, "diff", "--cached", "--numstat", "--no-renames", base, "--", ".", *excludes, check=False).stdout
     changed, added, deleted = [], [], []
     for line in status.splitlines():
         code, _, path = line.partition("\t")
@@ -408,9 +413,10 @@ def workspace_scope(workspace: Path, base: str, task: Task) -> dict:
     }
 
 
-def workspace_patch(workspace: Path, base: str) -> str:
-    git(workspace, "add", "-A", "--", ".", *EXCLUDES, check=False)
-    return git(workspace, "diff", "--cached", "--binary", base, "--", ".", *EXCLUDES, check=False).stdout
+def workspace_patch(workspace: Path, base: str, task: Task | None = None) -> str:
+    excludes = pathspec_excludes(task)
+    git(workspace, "add", "-A", "--", ".", *excludes, check=False)
+    return git(workspace, "diff", "--cached", "--binary", base, "--", ".", *excludes, check=False).stdout
 
 
 def run_probes(task: Task, stream: dict, workspace: Path, touched: list[str]) -> dict:
@@ -456,6 +462,30 @@ def contamination(stream: dict, expected_paths: list[str]) -> list[str]:
     return extra
 
 
+MODEL_CUTOFFS = EVALS / "model_cutoffs.json"
+
+
+def load_cutoffs(path: Path = MODEL_CUTOFFS) -> dict:
+    try:
+        return json.loads(path.read_text()).get("cutoffs", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def training_overlap(source_date: str | None, model: str | None, cutoffs: dict | None = None) -> dict:
+    """Could the model have trained on the change this task replays? Compares the change's date
+    with the model's training-data cutoff (YYYY-MM). Toy tasks have no source date."""
+    if not source_date:
+        return {"status": "n/a"}
+    cutoffs = load_cutoffs() if cutoffs is None else cutoffs
+    key = re.sub(r"\[.*\]$", "", model or "")
+    cutoff = cutoffs.get(key) or next((v for k, v in cutoffs.items() if key.startswith(k)), None)
+    if not cutoff:
+        return {"status": "unknown", "model": model, "source_date": source_date}
+    status = "possible" if source_date[:7] <= cutoff else "none"
+    return {"status": status, "model": model, "cutoff": cutoff, "source_date": source_date}
+
+
 def score_run(meta: dict, raw_dir: Path, workspace: Path, task: Task) -> dict:
     stream = parse_stream(read_jsonl(raw_dir / "stream.jsonl"))
     trace = read_jsonl(raw_dir / "trace.jsonl")
@@ -467,9 +497,9 @@ def score_run(meta: dict, raw_dir: Path, workspace: Path, task: Task) -> dict:
     scope = workspace_scope(workspace, base, task)
     touched = scope["changed"] + scope["added"]
     probes = run_probes(task, stream, workspace, touched)
-    suite = run_tests(task.test_command, workspace)
+    suite = run_visible(task, workspace)
     install_hidden_tests(task, workspace)
-    acceptance = run_tests(task.acceptance_command, workspace)
+    acceptance = run_acceptance(task, workspace)
 
     status = classify_status(meta, stream)
     extra_plugins = contamination(stream, meta.get("plugin_paths") or [])
@@ -503,11 +533,14 @@ def score_run(meta: dict, raw_dir: Path, workspace: Path, task: Task) -> dict:
             "skills_loaded": stream["init"]["skills"],
             "agents_loaded": stream["init"]["agents"],
             "contaminated": bool(extra_plugins or missing_plugins),
+            "training_overlap": training_overlap(task.source.get("date"), stream["init"]["model"] or meta.get("model")),
         },
+        "task_source": {k: task.source.get(k) for k in ("repo", "commit", "fix_commit", "date", "public")} if task.source else {},
         "outcome": {
             "task_success": bool(acceptance["ok"] and not scope["protected_violations"]),
             "acceptance": {k: acceptance[k] for k in ("passed", "total", "rate", "failed", "ok", "collection_error")},
-            "visible_suite": {k: suite[k] for k in ("passed", "total", "rate", "ok")},
+            "visible_suite": {**{k: suite[k] for k in ("passed", "total", "rate", "ok")},
+                              "regressions": suite.get("regressions", [])[:20]},
             "probes": probes,
         },
         "cost": {

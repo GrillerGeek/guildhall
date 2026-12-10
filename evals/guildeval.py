@@ -10,6 +10,11 @@
 Typical loop:
   python3 evals/guildeval.py run --label "v0.20.1 baseline" --repeats 3 --max-total-usd 60
   python3 evals/guildeval.py dashboard
+
+A suite is a folder holding tasks/ and, once runs exist, results/ and dashboard.html.
+The default suite is evals/ (the public toy tasks). Point --suite at a private
+checkout (for example ../guildhall-evals) to run replay tasks; their results stay
+there, never in this repository.
 """
 from __future__ import annotations
 
@@ -23,18 +28,35 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness.dashboard import build  # noqa: E402
-from harness.runner import (RESULTS, claude_version, disable_map, installed_plugins, load_arms,  # noqa: E402
+from harness.runner import (claude_version, disable_map, installed_plugins, load_arms,  # noqa: E402
                             rescore, resolve_arm, run_batch)
 from harness.tasks import EVALS, check_task, load_tasks  # noqa: E402
 
 
+def tasks_dir(args) -> Path:
+    return Path(args.suite) / "tasks"
+
+
+def results_dir(args) -> Path:
+    return Path(args.results) if args.results else Path(args.suite) / "results"
+
+
+def dashboard_path(args, value: str | None) -> Path:
+    return Path(value) if value else Path(args.suite) / "dashboard.html"
+
+
 def cmd_check(args) -> int:
     bad = 0
-    for task in load_tasks(args.tasks):
+    for task in load_tasks(args.tasks, tasks_dir(args)):
         r = check_task(task)
         ship, ref = r["acceptance_shipped"], r.get("acceptance_reference", {})
-        print(f"{task.id:20} {'ok' if r['ok'] else 'PROBLEM'}  hidden as shipped {ship['passed']}/{ship['total']}, "
-              f"with reference {ref.get('passed', '-')}/{ref.get('total', '-')}")
+        vis = r["visible_suite_shipped"]
+        print(f"{task.id:28} {'ok' if r['ok'] else 'PROBLEM'}  hidden as shipped {ship['passed']}/{ship['total']}, "
+              f"with reference {ref.get('passed', '-')}/{ref.get('total', '-')}; "
+              f"visible suite {vis['passed']}/{vis['total']}, failing at snapshot {len(vis['failed'])}")
+        if args.verbose:
+            for f in vis["failed"]:
+                print(f"    snapshot failure: {f}")
         for p in r["problems"]:
             print(f"    - {p}")
         bad += not r["ok"]
@@ -56,7 +78,7 @@ def cmd_preflight(args) -> int:
         print(f"arm {name}: model={arm.model or 'default'} effort={arm.effort or 'default'} "
               f"plugins={[s.get('ref') or s.get('path') for s in arm.plugin_sources] or 'none'}")
     shutil.rmtree(cache, ignore_errors=True)
-    tasks = load_tasks(args.tasks)
+    tasks = load_tasks(args.tasks, tasks_dir(args))
     print(f"tasks: {', '.join(t.id for t in tasks)}")
     worst = sum(t.budget_usd for t in tasks) * len(names) * args.repeats
     print(f"worst case for {len(names)} arm(s) x {len(tasks)} task(s) x {args.repeats} repeat(s): ${worst:.2f} "
@@ -71,24 +93,24 @@ def cmd_run(args) -> int:
     if unknown:
         print(f"unknown arm(s): {unknown}; defined: {sorted(arms)}", file=sys.stderr)
         return 2
-    tasks = load_tasks(args.tasks)
+    tasks = load_tasks(args.tasks, tasks_dir(args))
     batch_dir = run_batch([arms[n] for n in names], tasks, args.repeats, label=args.label, jobs=args.jobs,
                           max_total_usd=args.max_total_usd, claude=args.claude,
                           work_root=Path(args.work_root) if args.work_root else None,
                           keep_workspaces=args.keep_workspaces, dry_run=args.dry_run,
-                          budget_override=args.run_budget_usd, results_dir=Path(args.results))
+                          budget_override=args.run_budget_usd, results_dir=results_dir(args))
     print(f"results: {batch_dir}")
     if not args.dry_run and not args.no_dashboard:
-        out = build(Path(args.dashboard), Path(args.results))
+        out = build(dashboard_path(args, args.dashboard), results_dir(args))
         print(f"dashboard: {out}")
     return 0
 
 
 def cmd_rescore(args) -> int:
-    tasks = {t.id: t for t in load_tasks()}
+    tasks = {t.id: t for t in load_tasks("all", tasks_dir(args))}
     work = Path(tempfile.mkdtemp(prefix="guildeval-rescore-"))
     targets = []
-    for p in args.paths or [str(Path(args.results))]:
+    for p in args.paths or [str(results_dir(args))]:
         path = Path(p)
         targets += [path] if (path / "meta.json").exists() else sorted(d.parent for d in path.rglob("meta.json"))
     for run_dir in targets:
@@ -103,18 +125,20 @@ def cmd_rescore(args) -> int:
 
 
 def cmd_dashboard(args) -> int:
-    out = build(Path(args.out), Path(args.results))
+    out = build(dashboard_path(args, args.out), results_dir(args))
     print(out)
     return 0
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--results", default=str(RESULTS), help="results folder (default evals/results)")
+    p.add_argument("--suite", default=str(EVALS), help="folder holding tasks/ and results/ (default evals/)")
+    p.add_argument("--results", help="results folder (default <suite>/results)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("check-tasks", help="verify task fixtures (no model calls)")
     c.add_argument("--tasks", default="all")
+    c.add_argument("--verbose", action="store_true", help="list every visible-suite failure at the snapshot")
     c.set_defaults(fn=cmd_check)
 
     c = sub.add_parser("preflight", help="show what a run would use (no model calls)")
@@ -137,7 +161,7 @@ def main(argv=None) -> int:
     c.add_argument("--keep-workspaces", action="store_true")
     c.add_argument("--dry-run", action="store_true", help="prepare workspaces and print commands without running")
     c.add_argument("--no-dashboard", action="store_true")
-    c.add_argument("--dashboard", default=str(EVALS / "dashboard.html"))
+    c.add_argument("--dashboard", help="dashboard path (default <suite>/dashboard.html)")
     c.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("rescore", help="re-score saved runs (no model calls)")
@@ -145,7 +169,7 @@ def main(argv=None) -> int:
     c.set_defaults(fn=cmd_rescore)
 
     c = sub.add_parser("dashboard", help="build the HTML dashboard")
-    c.add_argument("--out", default=str(EVALS / "dashboard.html"))
+    c.add_argument("--out", help="output path (default <suite>/dashboard.html)")
     c.set_defaults(fn=cmd_dashboard)
 
     args = p.parse_args(argv)

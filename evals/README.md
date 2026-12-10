@@ -93,6 +93,49 @@ To add a task: copy a folder, change `repo/`, `hidden/`, `reference/` and
 `protected_globs`, optional `probes`, `budget_usd`, `timeout_s`), then run
 `check-tasks`. Tasks drawn from real quests are worth more than synthetic ones.
 
+## Replay tasks and private suites
+
+The tasks above are toys. Realistic tasks replay real changes from real
+repositories: the workspace is the tree at the commit *before* a change, the
+prompt is the bug report or spec that change answered, and the hidden tests are
+the tests that shipped with it. Those snapshots can hold private code, so they
+live in a separate private repository (a **suite**), never in this one:
+
+```bash
+python3 evals/guildeval.py --suite ../guildhall-evals check-tasks --verbose
+python3 evals/guildeval.py --suite ../guildhall-evals run --tasks q-webhook-hang \
+    --arms quest,plain-tdd,plain --max-total-usd 30
+```
+
+A suite is a folder with `tasks/`; its `results/` and `dashboard.html` are
+written beside them. `run` refuses to write results for tasks from outside this
+repository into this repository, because scores quote the agent's report.
+
+Replay tasks add these `task.json` fields:
+
+| Field | Meaning |
+|---|---|
+| `source` | `repo`, `commit` (the snapshot), `fix_commit`, `date`, `public`. |
+| `test_command`, `test_format` | The visible suite, as an argv list or a shell string; `unittest`, `vitest` or `cargo`. `{report}` is a scratch path for vitest's `--outputFile`. |
+| `acceptance` | `command`, `format`, `expected_total`. Tests that never ran (compile or import failure) still count in the total. |
+| `hidden_mode` | `dir` copies `hidden/` to `_eval_hidden/`; `overlay` copies it onto the workspace so hidden test files sit beside the code (use distinctive names such as `*.eval-hidden.test.ts`). |
+| `hidden_appends` | Text appended to a file after the overlay. Rust keeps tests inline, so a task appends `#[cfg(test)] #[path = "eval_hidden_x.rs"] mod eval_hidden;` to the module; the hidden file gets private access through `use super::*`. |
+| `deps` | `npm` runs `npm ci` once per lockfile into `~/.cache/guildeval` (or `$GUILDEVAL_CACHE`) and hard-links `node_modules` into each workspace; `cargo` points `CARGO_TARGET_DIR` at one shared cache per source repository. |
+| `setup` | Shell commands run in the workspace after dependencies (for example building a workspace package). |
+| `known_failing` | Visible tests already failing at the snapshot. The visible suite then counts only regressions. `check-tasks --verbose` lists the snapshot's failures. |
+| `inline_tests` | Tests live inside source files, so test-author independence is reported `n/a`. |
+| `ignore_globs` | Build output to leave out of scope and patches. |
+
+Replays have two honest costs. Real tests name what the fix invented
+(`LINE_COUNT_CAP`, an exported `userEmail`), so a bug-fix prompt has to name
+that interface, which gives away a little design; tasks built from a written
+spec or plan avoid it. And a model may have trained on a public fix: each
+score records `env.training_overlap`, comparing the change's date with the
+model's cutoff in `model_cutoffs.json`, and the dashboard counts runs on changes
+the model may have seen. A model with no cutoff on file reads `unknown`. When
+overlap becomes `possible`, rename identifiers in the snapshot, the prompt and
+the hidden tests together, or retire the task.
+
 ## Re-scoring
 
 `rescore` rebuilds each workspace from the fixture plus the saved patch and

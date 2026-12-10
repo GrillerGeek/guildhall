@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .scoring import score_run, workspace_patch
-from .tasks import EVALS, GIT_ENV, Task, prepare_workspace
+from .tasks import EVALS, GIT_ENV, Task, prepare_workspace, task_env
 
 REPO = EVALS.parent
 RESULTS = EVALS / "results"
@@ -178,7 +178,9 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
     raw.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix=f"ws-{run_id}-", dir=ctx.work_root))
     shutil.rmtree(workspace)
+    provision_started = time.time()
     base = prepare_workspace(task, workspace)
+    provision_seconds = round(time.time() - provision_started, 1)
     trace_path = raw / "trace.jsonl"
     settings_path = raw / "settings.json"
     settings_path.write_text(json.dumps(run_settings(trace_path, ctx.disabled_plugins), indent=2))
@@ -190,6 +192,7 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
         "model": arm.model, "effort": arm.effort, "plugin_paths": arm.plugin_paths,
         "plugin_sources": arm.plugin_sources, "claude_version": ctx.claude_version,
         "harness_sha": ctx.harness_sha, "budget_usd": budget, "command": cmd,
+        "provision_seconds": provision_seconds, "task_source": task.source,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     if ctx.dry_run:
@@ -198,7 +201,7 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
         shutil.rmtree(workspace, ignore_errors=True)
         return None
 
-    env = {**os.environ, **GIT_ENV, "GUILDEVAL_TRACE": str(trace_path), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, **GIT_ENV, **task_env(task), "GUILDEVAL_TRACE": str(trace_path), "PYTHONDONTWRITEBYTECODE": "1"}
     log(f"start {run_id} (budget ${budget:.2f}, timeout {task.timeout_s}s)")
     started = time.time()
     meta["started_epoch"] = started
@@ -218,7 +221,7 @@ def run_one(ctx: BatchContext, arm: Arm, task: Task, repeat: int, log=print) -> 
                 proc.wait()
     meta.update({"exit_code": proc.returncode, "timed_out": timed_out,
                  "wall_seconds": round(time.time() - started, 1)})
-    (raw / "workspace.patch").write_text(workspace_patch(workspace, base))
+    (raw / "workspace.patch").write_text(workspace_patch(workspace, base, task))
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     score = score_run(meta, raw, workspace, task)
     (run_dir / "score.json").write_text(json.dumps(score, indent=2))
@@ -252,6 +255,16 @@ def rescore(run_dir: Path, task: Task, work_root: Path) -> dict:
 
 # ---------------------------------------------------------------- batches
 
+def check_results_location(tasks: list[Task], results_dir: Path) -> None:
+    """Results quote the agent's report and name files: tasks from outside this repository
+    (a private suite) must not write their results into it."""
+    outside = [t.id for t in tasks if REPO not in t.root.resolve().parents]
+    inside = REPO in results_dir.resolve().parents or results_dir.resolve() == REPO
+    if outside and inside:
+        raise ValueError(f"tasks {outside} come from outside this repository but results would be written to "
+                         f"{results_dir}; use --suite so results stay with the tasks")
+
+
 def new_batch_id(harness_sha: str) -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + (harness_sha[:7] or uuid.uuid4().hex[:7])
 
@@ -268,6 +281,7 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
     work.mkdir(parents=True, exist_ok=True)
     if REPO in work.resolve().parents or work.resolve() == REPO:
         raise ValueError("work root must be outside the repository, or the repo's CLAUDE.md leaks into every run")
+    check_results_location(tasks, results_dir)
     for arm in arms:
         resolve_arm(arm, work / "plugin-cache")
     version = claude_version(claude_bin)

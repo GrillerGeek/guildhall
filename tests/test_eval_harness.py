@@ -10,8 +10,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evals"))
 
 from harness import dashboard  # noqa: E402
-from harness.scoring import analyze_trace, parse_stream, score_run  # noqa: E402
-from harness.tasks import check_task, glob_to_regex, load_tasks, matches_any, parse_unittest, prepare_workspace  # noqa: E402
+from harness.runner import check_results_location  # noqa: E402
+from harness.scoring import analyze_trace, parse_stream, score_run, training_overlap  # noqa: E402
+from harness.tasks import (Task, check_task, glob_to_regex, install_hidden_tests, load_task, load_tasks,  # noqa: E402
+                           matches_any, parse_cargo, parse_unittest, parse_vitest, prepare_workspace, run_tests,
+                           suite_regressions)
 
 WS = "/tmp/ws-fixture"
 
@@ -201,6 +204,93 @@ class EndToEndScoring(unittest.TestCase):
         self.assertEqual(score["process"]["test_independence"]["status"], "independent")
         self.assertFalse(score["env"]["contaminated"])
         self.assertNotIn("_eval_hidden/test_acceptance.py", score["scope"]["added"])
+
+
+class ReplayParsing(unittest.TestCase):
+    def test_vitest_report_counts_failures_and_load_errors(self):
+        cwd = Path("/ws")
+        report = {"testResults": [
+            {"name": "/ws/src/a.test.ts", "status": "failed", "assertionResults": [
+                {"fullName": "a works", "status": "passed"}, {"fullName": "a breaks", "status": "failed"},
+                {"fullName": "a later", "status": "skipped"}]},
+            {"name": "/ws/src/b.test.ts", "status": "failed", "message": "Cannot find module", "assertionResults": []},
+        ]}
+        r = parse_vitest(report, 1, cwd)
+        self.assertEqual((r["total"], r["passed"], r["failures"], r["skipped"]), (3, 1, 1, 1))
+        self.assertEqual(r["failed"], ["src/a.test.ts > a breaks", "src/b.test.ts (failed to load)"])
+        self.assertFalse(r["ok"])
+
+    def test_vitest_without_a_report_is_a_collection_error(self):
+        r = parse_vitest(None, 1, Path("/ws"))
+        self.assertTrue(r["collection_error"])
+        self.assertEqual(r["total"], 0)
+
+    def test_cargo_output_and_compile_failure(self):
+        out = ("running 3 tests\ntest diff::tests::a ... ok\ntest diff::tests::b ... FAILED\n"
+               "test diff::tests::c ... ignored\n\ntest result: FAILED. 1 passed; 1 failed; 1 ignored\n")
+        r = parse_cargo(out, 101)
+        self.assertEqual((r["total"], r["passed"], r["failed"]), (3, 1, ["diff::tests::b"]))
+        broken = parse_cargo("error[E0425]: cannot find value `LINE_COUNT_CAP` in this scope\n", 101)
+        self.assertTrue(broken["collection_error"])
+        self.assertFalse(broken["ok"])
+
+    def test_expected_total_counts_tests_that_never_ran(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = run_tests("echo 'error[E0425]: nope'; exit 101", Path(tmp), fmt="cargo", expected_total=4)
+        self.assertEqual((r["passed"], r["total"], r["rate"]), (0, 4, 0.0))
+        self.assertFalse(r["ok"])
+
+    def test_known_failures_are_not_regressions(self):
+        result = {"total": 5, "failed": ["x > old", "x > new"], "ok": False, "collection_error": False}
+        self.assertEqual(suite_regressions(result, ["x > old"]), {"ok": False, "regressions": ["x > new"]})
+        result["failed"] = ["x > old"]
+        self.assertTrue(suite_regressions(result, ["x > old"])["ok"])
+        self.assertFalse(suite_regressions(result, [])["ok"])
+
+
+class ReplayTasks(unittest.TestCase):
+    def make_task(self, root: Path, **extra) -> Task:
+        (root / "repo" / "src").mkdir(parents=True)
+        (root / "repo" / "src" / "lib.rs").write_text("pub fn f() {}\n")
+        (root / "hidden" / "src").mkdir(parents=True)
+        (root / "hidden" / "src" / "eval_hidden_lib.rs").write_text("use super::*;\n")
+        data = {"id": root.name, "title": "t", "kind": "bugfix", "prompt": "p", "hidden_mode": "overlay",
+                "test_format": "cargo", "acceptance": {"command": "true", "format": "cargo", "expected_total": 1},
+                "hidden_appends": [{"file": "src/lib.rs", "text": "\n#[cfg(test)]\n#[path = \"eval_hidden_lib.rs\"]\nmod eval_hidden;\n"}],
+                "source": {"repo": "o/r", "commit": "abc", "fix_commit": "def", "date": "2026-10-18", "public": True}, **extra}
+        (root / "task.json").write_text(json.dumps(data))
+        return load_task(root)
+
+    def test_overlay_and_splice_install_hidden_tests_beside_the_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task = self.make_task(Path(tmp) / "rust-task")
+            ws = Path(tmp) / "ws"
+            prepare_workspace(task, ws)
+            install_hidden_tests(task, ws)
+            self.assertTrue((ws / "src" / "eval_hidden_lib.rs").exists())
+            self.assertIn('#[path = "eval_hidden_lib.rs"]', (ws / "src" / "lib.rs").read_text())
+            self.assertFalse((ws / "_eval_hidden").exists())
+
+    def test_unknown_format_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                self.make_task(Path(tmp) / "bad", test_format="jest")
+
+    def test_training_overlap_against_cutoffs(self):
+        cutoffs = {"claude-opus-5-5": "2026-06"}
+        self.assertEqual(training_overlap("2026-10-18", "claude-opus-5-5", cutoffs)["status"], "none")
+        self.assertEqual(training_overlap("2026-05-02", "claude-opus-5-5[1m]", cutoffs)["status"], "possible")
+        self.assertEqual(training_overlap("2026-06-30", "claude-opus-5-5", cutoffs)["status"], "possible")
+        self.assertEqual(training_overlap("2026-10-18", "some-other-model", cutoffs)["status"], "unknown")
+        self.assertEqual(training_overlap(None, "claude-opus-5-5", cutoffs)["status"], "n/a")
+
+    def test_outside_tasks_cannot_write_results_into_this_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task = self.make_task(Path(tmp) / "private-task")
+            with self.assertRaises(ValueError):
+                check_results_location([task], ROOT / "evals" / "results")
+            check_results_location([task], Path(tmp) / "results")
+        check_results_location(load_tasks(), ROOT / "evals" / "results")
 
 
 class TaskFixtures(unittest.TestCase):

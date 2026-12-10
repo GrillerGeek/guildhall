@@ -216,6 +216,12 @@ const METRICS = [
     fn: rs => rs.filter(r => r.status !== "completed").length, fmt: v => String(v) },
   { key: "contam", label: "Contaminated runs", help: "unexpected plugins loaded, or the arm's plugin did not", better: "low",
     fn: rs => rs.filter(r => g(r, "env.contaminated")).length, fmt: v => String(v) },
+  { key: "overlap", label: "Runs on changes the model may have trained on", better: "low",
+    help: "replay tasks whose source change predates the model's training cutoff; 'unknown' when the cutoff is not on file",
+    fn: rs => rs.filter(r => g(r, "env.training_overlap.status") === "possible").length, fmt: v => String(v),
+    detail: rs => { const u = rs.filter(r => g(r, "env.training_overlap.status") === "unknown").length; return u ? `${u} unknown` : ""; } },
+  { key: "regress", label: "Runs that broke visible tests", help: "tests passing at the snapshot that fail after the run", better: "low",
+    fn: rs => rs.filter(r => (g(r, "outcome.visible_suite.regressions", []) || []).length).length, fmt: v => String(v) },
 ];
 const metric = k => METRICS.find(m => m.key === k);
 
@@ -411,7 +417,8 @@ function scorecard(runs) {
 function byTask(runs, key, title, sub, max) {
   const m = metric(key), arms = visibleArms(runs);
   const tasks = [...new Set(runs.map(r => r.task))].sort();
-  const groups = tasks.map(t => ({ label: t, items: arms.map(a => { const rs = runs.filter(r => r.arm === a && r.task === t); return { arm: a, value: rs.length ? m.fn(rs) : null, n: rs.length }; }).filter(i => i.n) }));
+  const overlap = t => runs.some(r => r.task === t && g(r, "env.training_overlap.status") === "possible");
+  const groups = tasks.map(t => ({ label: overlap(t) ? `${t} (pre-cutoff)` : t, items: arms.map(a => { const rs = runs.filter(r => r.arm === a && r.task === t); return { arm: a, value: rs.length ? m.fn(rs) : null, n: rs.length }; }).filter(i => i.n) }));
   return el("section", { class: "card" }, el("h2", {}, title), el("p", { class: "sub" }, sub), hbarGroups(groups, { fmt: m.fmt, max, label: m.label, W: chartWidth(true) }));
 }
 
@@ -510,10 +517,11 @@ function detail(r) {
     el("div", {}, el("h3", {}, "Outcome"), kv([
       ["Status", statusPill(r.status)],
       ["Hidden tests", `${acc.passed || 0} of ${acc.total || 0}` + (acc.collection_error ? " (could not import)" : "")],
-      ["Visible suite", `${g(r, "outcome.visible_suite.passed", 0)} of ${g(r, "outcome.visible_suite.total", 0)}`],
+      ["Visible suite", `${g(r, "outcome.visible_suite.passed", 0)} of ${g(r, "outcome.visible_suite.total", 0)}` +
+        ((g(r, "outcome.visible_suite.regressions", []) || []).length ? ` · ${g(r, "outcome.visible_suite.regressions").length} newly failing` : "")],
       probes.length ? ["Probes", el("span", {}, probes.map(([k, v]) => el("div", {}, yesNo(v), " ", k)))] : null,
       ["Stop", `${g(r, "process.terminal_reason") || "–"} / ${g(r, "process.stop_reason") || "–"}`],
-    ]), el("h3", { style: "margin-top:10px" }, "Failing hidden tests"), list((acc.failed || []).map(f => f.split(".").slice(-2).join(".")))),
+    ]), el("h3", { style: "margin-top:10px" }, "Failing hidden tests"), list((acc.failed || []).map(f => f.includes(" > ") || f.includes("::") ? f : f.split(".").slice(-2).join(".")))),
     el("div", {}, el("h3", {}, "Process"), kv([
       ["Independence", `${ind.status || "n/a"}${(ind.test_authors || []).length ? " · tests by " + ind.test_authors.join(", ") : ""}`],
       ["Tests first", g(r, "process.tests_first") === null ? "–" : yesNo(g(r, "process.tests_first"))],
@@ -542,6 +550,8 @@ function detail(r) {
         ["Plugin source", (g(r, "env.plugin_sources", []) || []).map(s => s.kind === "ref" ? `${s.ref}@${(s.sha || "").slice(0, 7)}` : `${s.path.split("/").slice(-1)[0]}@${(s.sha || "").slice(0, 7)}${s.dirty ? "+dirty" : ""}`).join(", ") || "none"],
         ["Loaded", `${g(r, "env.skills_loaded", 0)} skills, ${g(r, "env.agents_loaded", 0)} agents`],
         ["Contaminated", yesNo(g(r, "env.contaminated"))],
+        r.task_source && r.task_source.repo ? ["Replays", `${r.task_source.repo}@${(r.task_source.fix_commit || "").slice(0, 7)} (${r.task_source.date || "undated"})`] : null,
+        r.task_source && r.task_source.repo ? ["Training overlap", `${g(r, "env.training_overlap.status") || "–"}` + (g(r, "env.training_overlap.cutoff") ? ` · cutoff ${g(r, "env.training_overlap.cutoff")}` : "")] : null,
       ]), (r.notes || []).length ? list(r.notes) : null),
     el("div", { style: "grid-column:1/-1" }, el("h3", {}, "Final report (excerpt)"), el("pre", {}, r.final_report_excerpt || "(empty)")));
 }
