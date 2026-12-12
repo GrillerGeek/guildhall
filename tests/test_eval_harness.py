@@ -371,6 +371,58 @@ class BatchCap(unittest.TestCase):
         self.assertEqual(round(sum(seen), 6), 40)
 
 
+class UsageLimit(unittest.TestCase):
+    def test_a_429_is_the_account_not_the_arm(self):
+        from harness.scoring import classify_status
+        stream = {"has_result": True, "refused": False, "final_subtype": "success", "final_is_error": True,
+                  "api_error_status": 429, "api_error": "usage_limit_reached"}
+        self.assertEqual(classify_status({}, stream), "rate_limited")
+        self.assertEqual(classify_status({}, {**stream, "api_error_status": 500, "api_error": None}), "error")
+
+    def _batch(self, runner, tmp, fake, repeats, resume=None):
+        originals = runner.run_one, runner.claude_version
+        runner.run_one, runner.claude_version = fake, lambda claude: "test"
+        try:
+            return runner.run_batch([runner.Arm(name="plain")], load_tasks("greet-smoke"), repeats, label="x",
+                                    jobs=1, max_total_usd=40, claude="no-such-claude",
+                                    work_root=Path(tmp) / "work", keep_workspaces=False, dry_run=False,
+                                    results_dir=Path(tmp) / "results", log=lambda *a: None, resume=resume)
+        finally:
+            runner.run_one, runner.claude_version = originals
+
+    def test_limit_halts_the_batch_and_resume_finishes_it(self):
+        from harness import runner
+        launched = []
+
+        def limited(ctx, arm, task, repeat, log=print, budget=None):
+            launched.append(repeat)
+            status = "completed" if repeat == 1 else "rate_limited"
+            run_dir = ctx.batch_dir / "runs" / f"{arm.name}__{task.id}__r{repeat}"
+            run_dir.mkdir(parents=True)
+            (run_dir / "score.json").write_text(json.dumps({"status": status}))
+            with ctx.lock:
+                ctx.spent += 1.0
+            return {"status": status}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self._batch(runner, tmp, limited, 4)
+            self.assertEqual(launched, [1, 2])  # r3 and r4 never launch once r2 hits the limit
+            meta = json.loads((batch / "batch.json").read_text())
+            self.assertEqual(len(meta["skipped_for_limit"]), 2)
+
+            launched.clear()
+
+            def fine(ctx, arm, task, repeat, log=print, budget=None):
+                launched.append(repeat)
+                return {"status": "completed"}
+
+            self._batch(runner, tmp, fine, 4, resume=batch)
+            self.assertEqual(launched, [2, 3, 4])  # r1 is kept; r2 reruns
+            meta = json.loads((batch / "batch.json").read_text())
+            self.assertEqual(meta["spent_usd"], 2.0)  # spend before the resume still counts
+            self.assertEqual(meta["label"], "x")
+
+
 class TaskFixtures(unittest.TestCase):
     def test_every_task_is_sound(self):
         for task in load_tasks():

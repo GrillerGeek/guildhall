@@ -171,6 +171,7 @@ class BatchContext:
     budget_override: float | None = None
     spent: float = 0.0
     reserved: float = 0.0  # per-run caps of runs in flight: spent + reserved never exceeds the batch cap
+    halted: str = ""  # set when the account hits a usage limit: no further runs launch
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -300,6 +301,13 @@ def check_results_location(tasks: list[Task], results_dir: Path) -> None:
                          f"{results_dir}; use --suite so results stay with the tasks")
 
 
+def _needs_run(batch_dir: Path, run_id: str) -> bool:
+    score = batch_dir / "runs" / run_id / "score.json"
+    if not score.exists():
+        return True
+    return json.loads(score.read_text()).get("status") == "rate_limited"
+
+
 def new_batch_id(harness_sha: str) -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + (harness_sha[:7] or uuid.uuid4().hex[:7])
 
@@ -307,7 +315,7 @@ def new_batch_id(harness_sha: str) -> str:
 def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, jobs: int, max_total_usd: float,
               claude: str, work_root: Path | None, keep_workspaces: bool, dry_run: bool,
               budget_override: float | None = None, results_dir: Path = RESULTS, log=print,
-              judge_budget: float | None = None) -> Path:
+              judge_budget: float | None = None, resume: Path | None = None) -> Path:
     claude_bin = shutil.which(claude) or claude
     try:
         harness_sha = _git_out("rev-parse", "HEAD")
@@ -322,12 +330,23 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         resolve_arm(arm, work / "plugin-cache")
     version = claude_version(claude_bin)
     disabled = disable_map(installed_plugins(claude_bin)) if shutil.which(claude_bin) else {}
-    batch_id = new_batch_id(harness_sha)
-    batch_dir = results_dir / batch_id
-    batch_dir.mkdir(parents=True)
-    ctx = BatchContext(batch_id, batch_dir, label, claude_bin, version, disabled, work, keep_workspaces,
-                       harness_sha, dry_run, budget_override)
     plan = [(arm, task, r) for r in range(1, repeats + 1) for task in tasks for arm in arms]
+    prior: dict = {}
+    if resume:
+        # Finish an interrupted batch in place: rerun only what never ran or hit the account's
+        # usage limit, and count what the batch already spent against the same cap.
+        batch_dir = Path(resume)
+        prior = json.loads((batch_dir / "batch.json").read_text())
+        batch_id, label = prior["batch_id"], label or prior.get("label", "")
+        plan = [item for item in plan if _needs_run(batch_dir, f"{item[0].name}__{item[1].id}__r{item[2]}")]
+        for arm, task, r in plan:
+            shutil.rmtree(batch_dir / "runs" / f"{arm.name}__{task.id}__r{r}", ignore_errors=True)
+    else:
+        batch_id = new_batch_id(harness_sha)
+        batch_dir = results_dir / batch_id
+        batch_dir.mkdir(parents=True)
+    ctx = BatchContext(batch_id, batch_dir, label, claude_bin, version, disabled, work, keep_workspaces,
+                       harness_sha, dry_run, budget_override, spent=prior.get("spent_usd") or 0.0)
     batch_meta = {
         "batch_id": batch_id, "label": label, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "claude_code_version": version, "harness_sha": harness_sha, "repeats": repeats,
@@ -337,8 +356,12 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         "tasks": [t.id for t in tasks], "disabled_plugins": sorted(disabled), "max_total_usd": max_total_usd,
         "dry_run": dry_run,
     }
+    if prior:
+        batch_meta = {**prior, "resumed_at": [*prior.get("resumed_at", []),
+                                              datetime.now(timezone.utc).isoformat(timespec="seconds")]}
     (batch_dir / "batch.json").write_text(json.dumps(batch_meta, indent=2))
-    log(f"batch {batch_id}: {len(plan)} run(s), {jobs} at a time, hard cap ${max_total_usd:.2f}")
+    log(f"batch {batch_id}: {len(plan)} run(s), {jobs} at a time, hard cap ${max_total_usd:.2f}"
+        + (f", ${ctx.spent:.2f} already spent" if prior else ""))
 
     skipped = []
 
@@ -349,6 +372,9 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         # the CLI's own --max-budget-usd enforcement).
         judging = judge_budget or 0.0
         with ctx.lock:
+            if ctx.halted:
+                skipped.append(f"{arm.name}__{task.id}__r{r}")
+                return None
             remaining = max_total_usd - ctx.spent - ctx.reserved
             budget = min(budget_override or task.budget_usd, remaining - judging)
             if budget < MIN_RUN_USD:
@@ -357,6 +383,12 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
             ctx.reserved += budget + judging
         try:
             score = run_one(ctx, arm, task, r, log, budget=budget)
+            if score is not None and score["status"] == "rate_limited":
+                with ctx.lock:
+                    if not ctx.halted:
+                        ctx.halted = "usage limit reached"
+                        log(f"usage limit hit on {arm.name}__{task.id}__r{r}; launching no more runs")
+                return score
             if score is not None and judge_budget:
                 run_dir = ctx.batch_dir / "runs" / f"{arm.name}__{task.id}__r{r}"
                 quality = assess(run_dir, task, ctx.work_root, claude=ctx.claude, disabled=ctx.disabled_plugins,
@@ -377,9 +409,13 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         for _ in as_completed([pool.submit(guarded, item) for item in plan]):
             pass
     batch_meta.update({"finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                       "spent_usd": round(ctx.spent, 4), "skipped_for_budget": skipped})
+                       "spent_usd": round(ctx.spent, 4), "skipped_for_budget": [] if ctx.halted else skipped,
+                       "skipped_for_limit": skipped if ctx.halted else []})
     (batch_dir / "batch.json").write_text(json.dumps(batch_meta, indent=2))
     if skipped:
-        log(f"budget cap reached; skipped {len(skipped)} run(s)")
+        why = "usage limit hit" if ctx.halted else "budget cap reached"
+        log(f"{why}; skipped {len(skipped)} run(s)")
+    if ctx.halted:
+        log(f"finish later with: run --resume {batch_dir} (same arms, tasks and repeats)")
     log(f"batch {batch_id} spent ${ctx.spent:.2f}")
     return batch_dir

@@ -178,6 +178,23 @@ its evidence.
 scores it again. Use it after adding hidden tests or changing scoring code. It
 makes no model calls. It needs the local `raw/` folders, which are not committed.
 
+## Usage limits and resuming
+
+A run that the account's usage limit stops (HTTP 429) is scored `rate_limited`,
+not `error`. That says nothing about the arm, so the dashboard leaves it out of
+every figure, and the batch launches no more runs once one comes back limited.
+Finish the batch in place when the limit resets, with the same arms, tasks and
+repeats:
+
+```bash
+python3 evals/guildeval.py --suite ../guildhall-evals run --resume ../guildhall-evals/results/<batch> \
+    --arms quest,plain-tdd,plain --tasks ... --repeats 2 --quality --max-total-usd 78
+```
+
+It reruns only runs that never ran or were limited. What the batch already
+spent counts toward `--max-total-usd`. A judge call that hit the limit shows
+as unparsed: run `quality --force` on that run.
+
 ## Reading results honestly
 
 - One run per cell is an anecdote. Use `--repeats 3` or more before acting on a

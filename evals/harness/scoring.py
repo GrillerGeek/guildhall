@@ -223,6 +223,7 @@ def parse_stream(events: list[dict]) -> dict:
         "stop_reason": final.get("stop_reason"),
         "refused": "refusal" in stop_reasons,
         "api_error_status": final.get("api_error_status"),
+        "api_error": final.get("api_error"),
         "total_cost_usd": round(total_cost, 6),
         "by_model": by_model,
         "by_agent": by_agent,
@@ -441,6 +442,8 @@ def classify_status(meta: dict, stream: dict) -> str:
         return "crashed"
     if stream["refused"]:
         return "refusal"
+    if stream.get("api_error_status") == 429 or stream.get("api_error") == "usage_limit_reached":
+        return "rate_limited"  # the account's limit, not the arm: rerun it with run --resume
     sub = stream["final_subtype"] or ""
     if sub == "error_max_budget_usd":
         return "budget_exhausted"

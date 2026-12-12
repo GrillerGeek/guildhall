@@ -174,7 +174,8 @@ const latestBatch = DATA.batches.length ? DATA.batches[DATA.batches.length - 1].
 const state = { batch: latestBatch, task: "all", arms: new Set(ARM_ORDER), sort: { key: "started_at", dir: -1 }, open: new Set() };
 const TASKS = [...new Set(DATA.runs.map(r => r.task))].sort();
 function filtered(opts = {}) {
-  return DATA.runs.filter(r =>
+  // A run stopped by the account's usage limit says nothing about the arm: leave it out of every figure.
+  return DATA.runs.filter(r => r.status !== "rate_limited" &&
     (opts.ignoreBatch || state.batch === "all" || r.batch_id === state.batch) &&
     (state.task === "all" || r.task === state.task) &&
     state.arms.has(r.arm));
@@ -247,6 +248,7 @@ const metric = k => METRICS.find(m => m.key === k);
 const STATUS = {
   completed: ["good", "✓", "Completed"], error: ["critical", "✕", "Error"], crashed: ["critical", "✕", "No result"],
   timeout: ["critical", "✕", "Timed out"], budget_exhausted: ["warning", "!", "Budget stop"], refusal: ["serious", "⊘", "Declined"],
+  rate_limited: ["warning", "!", "Usage limit"],
 };
 function statusPill(s) {
   const [kind, icon, label] = STATUS[s] || ["warning", "?", s];

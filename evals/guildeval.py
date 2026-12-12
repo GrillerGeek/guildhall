@@ -101,7 +101,8 @@ def cmd_run(args) -> int:
                           work_root=Path(args.work_root) if args.work_root else None,
                           keep_workspaces=args.keep_workspaces, dry_run=args.dry_run,
                           budget_override=args.run_budget_usd, results_dir=results_dir(args),
-                          judge_budget=args.judge_budget_usd if args.quality else None)
+                          judge_budget=args.judge_budget_usd if args.quality else None,
+                          resume=Path(args.resume) if args.resume else None)
     print(f"results: {batch_dir}")
     if not args.dry_run and not args.no_dashboard:
         out = build(dashboard_path(args, args.dashboard), results_dir(args))
@@ -205,6 +206,8 @@ def main(argv=None) -> int:
     c.add_argument("--quality", action="store_true", help="assess each run after it finishes (see quality); "
                    "the judge's cost counts toward --max-total-usd")
     c.add_argument("--judge-budget-usd", type=float, default=2.0, help="cap per judge call")
+    c.add_argument("--resume", metavar="BATCH_DIR", help="finish an interrupted batch in place: rerun runs that "
+                   "never ran or hit a usage limit; its spend so far counts toward --max-total-usd")
     c.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("rescore", help="re-score saved runs (no model calls)")
