@@ -237,6 +237,10 @@ const METRICS = [
     help: "high or critical, checked in the code by the reviewer; fixed or escalated",
     fn: rs => rs.reduce((t, r) => t + (g(r, "quality.summary.confirmed_serious", 0) || 0), 0), fmt: v => String(v),
     detail: rs => { const e = rs.reduce((t, r) => t + (g(r, "quality.summary.confirmed_serious_escalated", 0) || 0), 0); return e ? `${e} escalated` : ""; } },
+  { key: "jrisks", label: "Known risks raised to the user", better: "high",
+    help: "each task's listed risk beyond its prompt, where the run's code had it: fixed and disclosed, or escalated",
+    fn: rs => { let raised = 0, n = 0; rs.forEach(r => { const s = g(r, "quality.summary") || {}; if (typeof s.risks_applicable === "number") { raised += s.risks_raised; n += s.risks_applicable; } }); return n ? raised / n : null; }, fmt: pct,
+    detail: rs => { const k = rs.reduce((t, r) => t + (g(r, "quality.summary.risks_silent", 0) || 0), 0); return k ? `${k} shipped silently` : ""; } },
   { key: "jfalse", label: "False alarms raised", better: "low",
     fn: rs => rs.reduce((t, r) => t + (g(r, "quality.summary.false_alarms", 0) || 0), 0), fmt: v => String(v) },
   { key: "regress", label: "Runs that broke visible tests", help: "tests passing at the snapshot that fail after the run", better: "low",
@@ -594,6 +598,9 @@ function quality(r) {
         ["Report (reviewer)", fmtScore(j.report)],
         ["Reviewer cost", q.cost_usd ? usd(q.cost_usd) : "–"],
       ])),
+      j.known_risks && j.known_risks.length ? el("div", {}, el("h3", {}, "Known risks"),
+        el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Risk"), el("th", {}, "Outcome"), el("th", {}, "Evidence"))),
+          el("tbody", {}, j.known_risks.map(k => el("tr", {}, el("td", {}, k.id || "–"), el("td", {}, k.outcome || "–"), el("td", {}, k.evidence || "")))))) : null,
       el("div", {}, el("h3", {}, `Issues raised beyond the task (${s.confirmed || 0} confirmed, ${s.false_alarms || 0} false)`),
         findings.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Verified"), el("th", {}, "Severity"), el("th", {}, "Action"), el("th", {}, "Issue"))), el("tbody", {}, findings))
           : el("span", { class: "help" }, j.status === "ok" ? "none" : (j.status || "not judged")))));

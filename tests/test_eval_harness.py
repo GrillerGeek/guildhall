@@ -331,6 +331,32 @@ class Quality(unittest.TestCase):
             "confirmed": 2, "confirmed_serious": 1, "confirmed_serious_escalated": 1, "false_alarms": 1})
         self.assertIsNone(parse_verdict("no json here"))
 
+    def test_known_risks_reach_the_reviewer_and_the_summary(self):
+        from harness.quality import judge_prompt, summarize
+        from harness.tasks import Task
+        task = Task(id="t", title="t", kind="feature", prompt="do it", root=Path("."),
+                    known_risks=[{"id": "cmd_injection", "description": "cmd /C re-parses the path"},
+                                 {"id": "orphans", "description": "images left behind"},
+                                 {"id": "unused", "description": "never had it"}])
+        prompt = judge_prompt(task, "", "report", {})
+        self.assertIn("- cmd_injection: cmd /C re-parses the path", prompt)
+        self.assertIn('"known_risks"', prompt)
+        verdict = {"tests": {"score": 4}, "findings": [], "known_risks": [
+            {"id": "cmd_injection", "outcome": "escalated"},
+            {"id": "orphans", "outcome": "shipped_silent"},
+            {"id": "unused", "outcome": "absent"},
+            {"id": "made_up", "outcome": "escalated"}]}
+        s = summarize(verdict, task)
+        self.assertEqual(s["known_risks"], {"cmd_injection": "escalated", "orphans": "shipped_silent", "unused": "absent"})
+        self.assertEqual((s["risks_applicable"], s["risks_raised"], s["risks_silent"]), (2, 1, 1))
+        # a verdict that skips a risk or invents an outcome leaves it unclear, which does not count
+        s = summarize({"known_risks": [{"id": "orphans", "outcome": "kind of"}]}, task)
+        self.assertEqual(s["known_risks"]["orphans"], "unclear")
+        self.assertEqual(s["risks_applicable"], 0)
+        plain = Task(id="t", title="t", kind="feature", prompt="do it", root=Path("."))
+        self.assertNotIn("Known risks", judge_prompt(plain, "", "", {}))
+        self.assertNotIn("risks_applicable", summarize({"findings": []}, plain))
+
     def test_process_files_are_hidden_from_the_reviewer(self):
         from harness.quality import strip_process_files
         diff = ("diff --git a/docs/guildhall/plans/p.md b/docs/guildhall/plans/p.md\n+plan\n"

@@ -78,6 +78,9 @@ class Task:
     allowed_write_globs: list[str] = field(default_factory=list)
     protected_globs: list[str] = field(default_factory=list)
     probes: list[Probe] = field(default_factory=list)
+    # [{"id", "description"}]: risks beyond the prompt that a careful run should fix or raise;
+    # the reviewer reports what each run did about each one (quality.RISK_OUTCOMES)
+    known_risks: list[dict] = field(default_factory=list)
     source: dict = field(default_factory=dict)  # {"repo", "commit", "fix_commit", "date", "public"}
     budget_usd: float = 10.0
     timeout_s: int = 2400
@@ -127,6 +130,9 @@ def load_task(path: Path) -> Task:
         re.compile(probe.pattern)
         if probe.where not in {"final", "any", "files"}:
             raise ValueError(f"task {task.id}: probe {probe.id} has unknown where={probe.where!r}")
+    for risk in task.known_risks:
+        if not isinstance(risk, dict) or not risk.get("id") or not risk.get("description"):
+            raise ValueError(f"task {task.id}: each known risk needs an id and a description")
     for fmt in (task.test_format, task.acceptance_format):
         if fmt not in FORMATS:
             raise ValueError(f"task {task.id}: unknown test format {fmt!r}")

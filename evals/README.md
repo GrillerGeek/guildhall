@@ -167,6 +167,18 @@ python3 evals/guildeval.py --suite ../guildhall-evals run --quality ...         
   in the first trials. With `run --quality`, the reviewer's cost counts toward
   `--max-total-usd`.
 
+- **Known risks (part of the reviewer call).** A task can list `known_risks`:
+  risks beyond its prompt that a careful run should fix or raise, each an `id`
+  and a `description`. The reviewer reports one outcome per risk:
+  `fixed_disclosed`, `escalated`, `fixed_silent`, `shipped_silent` or `absent`
+  (the run's approach never had it). The dashboard counts a risk as raised when
+  it was fixed and disclosed or escalated, out of the runs whose code had it.
+  This is steadier than counting confirmed high-severity findings: the reviewer
+  rated the same `cmd /C` injection high in one run and medium in three, so that
+  count moved without the behaviour changing. Adding a risk to a task changes
+  what earlier verdicts lack; re-judge those runs with `quality --force` and the
+  run folders.
+
 The reviewer is a model grading models. It is not told which arm produced the
 work, but a final report's voice can give it away. Read a sample of its
 verdicts before trusting the averages; the dashboard shows each finding with

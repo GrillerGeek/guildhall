@@ -270,7 +270,7 @@ def assess(run_dir: Path, task: Task, work_root: Path, *, claude: str, disabled:
             verdict = q.run_judge(task, workspace, diff, q.final_report(run_dir / "raw"), tests, claude,
                                   judge_budget, settings, model)
             out["judge"] = verdict
-            out["summary"] = q.summarize(verdict) if verdict.get("status") == "ok" else {}
+            out["summary"] = q.summarize(verdict, task) if verdict.get("status") == "ok" else {}
             out["cost_usd"] = verdict.get("cost_usd") or 0.0
         (run_dir / "quality.json").write_text(json.dumps(out, indent=2))
         return out
