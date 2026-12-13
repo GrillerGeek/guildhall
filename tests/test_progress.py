@@ -538,10 +538,22 @@ class InstructionTests(unittest.TestCase):
             self.assertIn('progress.py', text, rel)
             self.assertRegex(text, r'only (through|via) `?progress\.py`?', rel)
 
+    def test_bookkeeping_is_batched_and_model_echo_is_on_demand(self):
+        # Measured: Mordain's standalone progress turns and the per-quest model-echo
+        # dispatch were avoidable cost (evals, v0.21.0). Keep them from creeping back.
+        quest = (ROOT / 'plugin/commands/quest.md').read_text()
+        self.assertIn('never a call per returning reviewer', quest)
+        self.assertIn('Do NOT dispatch `model-echo` by default', quest)
+        self.assertNotIn('Every quest, first action', quest)
+        for rel in ('plugin/portable/references/progress.md', 'plugin/skills/guildhall-quest/references/progress.md'):
+            text = (ROOT / rel).read_text()
+            self.assertIn('batch the calls', text, rel)
+            self.assertNotIn('One short call per event', text, rel)
+
     def test_versions_bumped_together(self):
         versions = {json.loads((ROOT / rel).read_text())['version'] for rel in
                     ('plugin/plugin.json', 'plugin/.codex-plugin/plugin.json', 'plugin/.claude-plugin/plugin.json')}
-        self.assertEqual(versions, {'0.20.1'})
+        self.assertEqual(versions, {'0.21.0'})
         tavern = json.loads((ROOT / 'mods/guildhall-tavern/.claude-plugin/plugin.json').read_text())
         self.assertEqual(tavern['version'], '0.4.0')
 

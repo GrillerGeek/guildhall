@@ -80,7 +80,13 @@ names: the `--who` tag carries the adventurer.
 
 ## Keep it current
 
-One short call per event:
+Record every event, but batch the calls: each of your turns re-reads the whole
+quest context, so a turn spent only on bookkeeping is the most expensive thing
+you can do. Chain the updates for one handoff with `&&` into a single helper
+run, and attach it to a command you are already running (the gate check, the
+suite, `git show --stat`). A parallel fan-out takes one chain when fired and one
+when the last reviewer returns. The one standalone call is `wait`, immediately
+before asking or stopping for the user.
 
 | When | Command |
 | --- | --- |

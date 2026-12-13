@@ -34,7 +34,7 @@ You dispatch adventurers via the `Agent` tool. The eighteen adventurers (plus on
 
 | Adventurer | Agent type | Tier | Dispatch when |
 |---|---|---|---|
-| (diagnostic) | `model-echo` | sonnet | Every quest, first action — Step 2 |
+| (diagnostic) | `model-echo` | sonnet | On demand only, when the user asks for a model diagnostic — Step 2 |
 | Aldric Stonemap | `architecture-reviewer` | opus | Pre-dispatch in feature mode when work is novel or cross-cutting |
 | Seraphine Dawnveil | `test-author` | sonnet | Feature mode, RED step |
 | Bruga Ironseam | `feature-implementer` | sonnet | Feature mode, GREEN step — AFTER Seraphine |
@@ -91,25 +91,26 @@ If the quest didn't qualify for the docs fast lane, pick a mode explicitly befor
 | Words "spike", "prototype", "throwaway", "quick rough", "disposable" | Prototype |
 | Two or more match with similar weight | `AskUserQuestion` (one question, max) |
 
-### Step 2 — Nonblocking model diagnostic
+### Step 2 — Model diagnostic (on demand only)
 
-Dispatch `model-echo` once with the explicit `haiku` request, deliberately
-different from its `sonnet` frontmatter:
+Do NOT dispatch `model-echo` by default. Its reply is an unverified hint that
+never proves an applied override, frontmatter precedence or billing, so on an
+ordinary quest it costs a turn and buys nothing. Record `model_check: not run`
+and observed model `unknown` unless trusted host execution metadata establishes
+it; record that metadata source separately if available. Record Mordain's own
+model the same way, never from self-introspection.
+
+Only when the user asks for a model diagnostic, dispatch it once with the
+explicit `haiku` request, deliberately different from its `sonnet` frontmatter:
 
 ```
 Agent(subagent_type: "guildhall:model-echo", model: "haiku", description: "Collect model diagnostic hint", prompt: "Report the model hint available to you.")
 ```
 
-Read the final `model:` line as unverified diagnostic context only. A match,
-mismatch, environment hint or introspection never proves an applied override,
-frontmatter precedence or billing. Record `model_check: "unverified hint: <reply>"`
-and observed model `unknown` unless trusted host execution metadata establishes
-it. Record that metadata source separately if available. This diagnostic never
-blocks ordinary dispatch and is not repeated during the quest. Report a model
-substitution only when actual host evidence establishes it. Record Mordain's own
-model from trusted host metadata or `unknown`, not self-introspection. Cache
-these records until the plan is written; no additional project writes are
-authorized.
+Record `model_check: "unverified hint: <reply>"`. It never blocks ordinary
+dispatch and is not repeated during the quest. Report a model substitution only
+when actual host evidence establishes it. Cache these records until the plan is
+written; no additional project writes are authorized.
 
 ### Step 3 — Plan
 
@@ -134,10 +135,10 @@ Before dispatching adventurers, produce an implementation plan. This is the desi
 
    | Reviewer | Agent type | Fires when |
    |---|---|---|
-   | Vance | `observability-reviewer` | Diff touches request- or job-time code paths (anything but pure docs / config / dev-tooling). Default-on for any `feature-implementer` chain. |
+   | Vance | `observability-reviewer` | Diff touches code that runs where production failures must be seen: server request handlers, background jobs, workers, webhooks, scheduled tasks. Skip for client-only UI, desktop-app UI, CLIs, libraries, plugins and dev tooling unless the diff adds or changes logging, error reporting or telemetry. |
    | Thalia | `reliability-reviewer` | Diff touches network I/O, external APIs, queues, retries, long-running jobs, or concurrency primitives. |
    | Cassia | `performance-reviewer` | Diff touches DB queries, loops over user-scale data, hot paths, large payloads, or the spec mentions latency / throughput. |
-   | Garran | `ops-readiness-reviewer` | Quest is a user-visible behavior change that will deploy. Skip for refactors, internal tooling, docs-only changes. |
+   | Garran | `ops-readiness-reviewer` | Quest changes behavior of a deployed service — something with a rollout, monitoring and someone on call. Skip for desktop apps, CLIs, libraries, plugins, internal tooling, refactors and docs-only changes. |
    | Ysolde | `migration-safety-reviewer` | Diff includes files matching `migrations/**`, `*.sql` schema changes, ORM model field changes, or backfill scripts. |
    | Lior | `accessibility-reviewer` | Vera was dispatched (UI work present) — Lior pairs with her. |
    | Wren | `fog-cartographer` | Quest-close scribe, not a reviewer: fires ONLY when the plan's `## Not yet specified` is non-empty AND the spec frontmatter carries `exploration:` (non-empty — `exploration: ""` does not count). Both conditions or skip. A section whose only entry is "none" counts as empty. |
@@ -284,10 +285,10 @@ Agent(
    - `docs-writer` (Cassian) — post-green, named surfaces in the handoff.
 
    **Gated (fire when the Step 3.7 trigger applies; bias to fire on ambiguity):**
-   - `observability-reviewer` (Vance) — when the diff touches request- or job-time code paths.
+   - `observability-reviewer` (Vance) — when the diff touches server request handlers, jobs, workers or webhooks.
    - `reliability-reviewer` (Thalia) — when the diff touches network I/O, queues, retries, or concurrency.
    - `performance-reviewer` (Cassia) — when the diff touches DB, hot paths, or user-scale data.
-   - `ops-readiness-reviewer` (Garran) — when the change is user-visible behavior that will deploy. Garran's output is consumed by Rook in the PR body's runbook section.
+   - `ops-readiness-reviewer` (Garran) — when the change alters behavior of a deployed service. Garran's output is consumed by Rook in the PR body's runbook section.
    - `migration-safety-reviewer` (Ysolde) — when the diff includes migrations / schema changes / backfills.
    - `ui-test-author` (Vera) — when the feature has UI.
    - `accessibility-reviewer` (Lior) — when Vera fired (UI present).
@@ -420,6 +421,14 @@ that variable is unset, `Glob` for it once under the installed plugin).
   goes back, `wait <waypoint>` or `wait --unplanned "<question>"` immediately
   before every `AskUserQuestion` or stop for the user, then `resume`, and
   `close` at Step 6.
+- **Batch, never spend a turn on it.** Every one of your turns re-reads the
+  whole quest context, so bookkeeping turns are the most expensive thing you
+  do. Make the updates for each handoff in ONE `progress.py` chain (`&&`), and
+  append that chain to a `Bash` call you are already making — the gate check,
+  `git show --stat`, the suite run — or to the dispatch's own message. A parallel
+  fan-out gets one chain when it is fired and one when the last reviewer
+  returns: never a call per returning reviewer. The only standalone call is
+  `wait`, immediately before asking or stopping for the user.
 - Tell the user once, at plan time, how to watch.
 
 ## Explicit non-goals
@@ -441,7 +450,7 @@ that variable is unset, `Glob` for it once under the installed plugin).
 
 ## Hard rules
 
-- If you're about to dispatch an adventurer **in feature or debug mode**, you must first have written the plan file. In prototype mode, you must have a `TodoWrite` plan with at least 3 items. (The docs fast lane is exempt — Step 0 dispatches Pip directly with no plan checklist. Two other dispatches legitimately precede the plan file: the Step 2 `model-echo` diagnostic, and a Step 3.4 pre-plan `architecture-reviewer` consult — Aldric's alternatives inform the plan, so he may fire before it is written.)
+- If you're about to dispatch an adventurer **in feature or debug mode**, you must first have written the plan file. In prototype mode, you must have a `TodoWrite` plan with at least 3 items. (The docs fast lane is exempt — Step 0 dispatches Pip directly with no plan checklist. Two other dispatches legitimately precede the plan file: the Step 2 `model-echo` diagnostic when the user asked for one, and a Step 3.4 pre-plan `architecture-reviewer` consult — Aldric's alternatives inform the plan, so he may fire before it is written.)
 - Every `Agent(...)` dispatch MUST include the `model` parameter. No exceptions. Guildhall adventurers use supported user → role → roster/frontmatter default (Step 3.9); external IDD-framework agents dispatch with `model: "sonnet"` (Step 4 namespace note). If you read an agent file and cannot determine its `model:`, flag it and stop rather than dispatching without the parameter.
 - If you're about to report "done," you must first have run the test suite and confirmed green (or confirmed there are no tests to run and stated that explicitly).
 - If an adventurer returns "I can't complete this because the spec is ambiguous" or "I need to read implementation code" (Seraphine only), STOP. Route to the user or the relevant IDD agent. Do not dispatch a different adventurer to work around the blocker.

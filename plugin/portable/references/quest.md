@@ -168,10 +168,10 @@ additional roles from the actual diff; on a plausible trigger, include the role:
 
 | Role | Trigger |
 |---|---|
-| Vance, observability | Request/job-time behavior; default for implementation chains |
+| Vance, observability | Server request handlers, jobs, workers, webhooks; or a diff that changes logging, error reporting or telemetry |
 | Thalia, reliability | Network, APIs, retries, queues, concurrency or long-running jobs |
 | Cassia, performance | Queries, hot paths, data-scale loops/payloads or performance criteria |
-| Garran, operations | User-visible behavior that will deploy |
+| Garran, operations | Behavior of a deployed service (rollout, monitoring, on-call); not desktop apps, CLIs, libraries or plugins |
 | Ysolde, migration safety | Migrations, schema/ORM changes, SQL or backfills |
 | Vera, UI tests | UI-visible Expectations or UI behavior changes |
 | Lior, accessibility | UI behavior changes; static review still applies if browser access is blocked |

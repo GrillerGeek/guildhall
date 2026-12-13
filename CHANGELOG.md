@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0 — Unreleased
+
+- Stop dispatching `model-echo` on every quest; it runs only when the user asks for a model diagnostic. Its reply was never evidence of the executing model.
+- Batch progress-record updates: one `progress.py` chain per handoff, attached to a command Mordain is already running, instead of a standalone turn per event. Every Mordain turn re-reads the whole quest context, so these turns were the largest avoidable cost in measured runs.
+- Narrow two gated reviewer triggers to deployed services: observability (Vance) fires for server request handlers, jobs, workers and webhooks, or a diff that changes logging or telemetry; ops-readiness (Garran) fires for behavior of a deployed service, not desktop apps, CLIs, libraries or plugins. The bias to fire on ambiguity is unchanged.
+
 ## 0.20.1
 
 - Shorten the Claude plugin marketplace description to meet the 500-character limit.
