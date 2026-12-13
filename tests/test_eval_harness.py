@@ -369,6 +369,20 @@ class Quality(unittest.TestCase):
         self.assertIn("src/a.py", kept)
 
 
+class RecordedSpend(unittest.TestCase):
+    def test_a_killed_batch_resumes_with_what_its_runs_recorded(self):
+        from harness.runner import recorded_spend
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            (runs / "a").mkdir(parents=True)
+            (runs / "a" / "score.json").write_text(json.dumps({"cost": {"total_usd": 3.5}}))
+            (runs / "a" / "quality.json").write_text(json.dumps({"cost_usd": 0.25}))
+            (runs / "killed" / "raw").mkdir(parents=True)  # killed in flight: nothing recorded
+            (runs / "b").mkdir()
+            (runs / "b" / "score.json").write_text("not json")
+            self.assertAlmostEqual(recorded_spend(Path(tmp)), 3.75)
+
+
 class BatchCap(unittest.TestCase):
     def test_runs_in_flight_never_exceed_the_batch_cap(self):
         from harness import runner

@@ -301,6 +301,22 @@ def check_results_location(tasks: list[Task], results_dir: Path) -> None:
                          f"{results_dir}; use --suite so results stay with the tasks")
 
 
+def recorded_spend(batch_dir: Path) -> float:
+    """What the batch's saved runs and verdicts record spending. A batch killed mid-run never
+    wrote spent_usd; this is the floor for it. Runs killed in flight recorded nothing."""
+    total = 0.0
+    for run in (batch_dir / "runs").glob("*"):
+        for name, key in (("score.json", ("cost", "total_usd")), ("quality.json", ("cost_usd",))):
+            try:
+                data = json.loads((run / name).read_text())
+            except (OSError, ValueError):
+                continue
+            for k in key:
+                data = data.get(k) if isinstance(data, dict) else None
+            total += data if isinstance(data, (int, float)) else 0.0
+    return total
+
+
 def _needs_run(batch_dir: Path, run_id: str) -> bool:
     score = batch_dir / "runs" / run_id / "score.json"
     if not score.exists():
@@ -346,7 +362,8 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         batch_dir = results_dir / batch_id
         batch_dir.mkdir(parents=True)
     ctx = BatchContext(batch_id, batch_dir, label, claude_bin, version, disabled, work, keep_workspaces,
-                       harness_sha, dry_run, budget_override, spent=prior.get("spent_usd") or 0.0)
+                       harness_sha, dry_run, budget_override,
+                       spent=max(prior.get("spent_usd") or 0.0, recorded_spend(batch_dir) if prior else 0.0))
     batch_meta = {
         "batch_id": batch_id, "label": label, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "claude_code_version": version, "harness_sha": harness_sha, "repeats": repeats,
