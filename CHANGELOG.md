@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0 — Unreleased
+
+- Write rules as plain statements with their reasons: remove capitalized emphasis (MUST, NEVER, ONLY, Do NOT and similar) from `/quest` and every agent prompt. No rule was added or dropped.
+- Remove the prose `EFFORT:` lines from agent prompts. They set nothing; a real effort setting would change cost and is left for its own measured change.
+- Drop the instructions to quote the Expectations back to oneself (Mordain) and before deviating (Bruga); Bruga now stops and reports a conflict instead.
+- Choose the mode from what the user wants at the end instead of a keyword table.
+- Remove the "more than 3× a comparable quest" cost rule: Mordain cannot see token cost, so it could not apply it.
+- Remove stale model tuning notes (an Opus 5 recommendation for Mordain's seat, "literal interpretation" reasoning for the handoff template).
+
 ## 0.21.0 — Unreleased
 
 - Stop dispatching `model-echo` on every quest; it runs only when the user asks for a model diagnostic. Its reply was never evidence of the executing model.

@@ -543,17 +543,36 @@ class InstructionTests(unittest.TestCase):
         # dispatch were avoidable cost (evals, v0.21.0). Keep them from creeping back.
         quest = (ROOT / 'plugin/commands/quest.md').read_text()
         self.assertIn('never a call per returning reviewer', quest)
-        self.assertIn('Do NOT dispatch `model-echo` by default', quest)
+        self.assertIn('Do not dispatch `model-echo` by default', quest)
         self.assertNotIn('Every quest, first action', quest)
         for rel in ('plugin/portable/references/progress.md', 'plugin/skills/guildhall-quest/references/progress.md'):
             text = (ROOT / rel).read_text()
             self.assertIn('batch the calls', text, rel)
             self.assertNotIn('One short call per event', text, rel)
 
+    def test_prompts_carry_no_capitalized_emphasis(self):
+        # Emphasis words add cost without accuracy on current models; rules carry reasons
+        # instead (CLAUDE.md, "Rules carry reasons, not volume"). Code spans and === template
+        # headers are exempt.
+        import re
+        shout = re.compile(r'\b(MUST|NEVER|ONLY|ALWAYS|CRITICAL|IMPORTANT|REQUIRED|NOT)\b')
+        for path in [ROOT / 'plugin/commands/quest.md', *sorted((ROOT / 'plugin/agents').glob('*.md'))]:
+            fenced = False
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                if line.lstrip().startswith('```'):
+                    fenced = not fenced
+                if fenced or line.lstrip().startswith('==='):
+                    continue
+                prose = re.sub(r'`[^`]*`', '', line)
+                if re.search(r'\b(ALTER|CREATE|DROP|TABLE|COLUMN|INDEX|NULL|DEFAULT)\b', prose):
+                    continue  # SQL keywords in prose stay uppercase
+                self.assertIsNone(shout.search(prose), f'{path.name}:{n}: {line.strip()[:80]}')
+                self.assertNotIn('**EFFORT:**', line, f'{path.name}:{n}')
+
     def test_versions_bumped_together(self):
         versions = {json.loads((ROOT / rel).read_text())['version'] for rel in
                     ('plugin/plugin.json', 'plugin/.codex-plugin/plugin.json', 'plugin/.claude-plugin/plugin.json')}
-        self.assertEqual(versions, {'0.21.0'})
+        self.assertEqual(versions, {'0.22.0'})
         tavern = json.loads((ROOT / 'mods/guildhall-tavern/.claude-plugin/plugin.json').read_text())
         self.assertEqual(tavern['version'], '0.4.0')
 

@@ -1,6 +1,6 @@
 {
   "name": "guildhall",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Guildhall brings specialist agents to Claude Code. Run /quest for test-first implementation, durable plans, gated production-readiness reviews and platform-agnostic PR drafts.",
   "author": {
     "name": "GrillerGeek"
