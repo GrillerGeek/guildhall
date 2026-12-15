@@ -71,6 +71,12 @@ system prompt. Shipped arms:
   "simplest thing that might work" control.
 - `quest-main`: Guildhall as of `main`, to A/B a working-tree change:
   `--arms quest,quest-main`.
+- `quest-idd`: Guildhall plus the IDD-framework plugin, the way they are
+  installed together in practice, so a quest can route to IDD's spec-reviewer
+  and tech-lead-reviewer. It expects an idd-framework checkout beside this
+  repository (`../grillergeek/idd-framework`); the run records that plugin's
+  own commit. Use it for tasks that hand over IDD docs, such as building an app
+  from a Product and its Specs.
 
 Both default arms pin `--model opus` so the parent model is held constant.
 

@@ -1,10 +1,30 @@
 {
   "_comment": "An arm is one harness configuration under test. plugins: list of {path} (relative to the repo root, or absolute) or {ref, subdir} (a git ref of this repo, exported read-only). prompt_template receives {prompt}. Arms in default_arms run when --arms is omitted.",
-  "default_arms": ["quest", "plain"],
+  "default_arms": [
+    "quest",
+    "plain"
+  ],
   "arms": {
     "quest": {
       "description": "Guildhall from the working tree: /guildhall:quest",
-      "plugins": [{"path": "plugin"}],
+      "plugins": [
+        {
+          "path": "plugin"
+        }
+      ],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "opus"
+    },
+    "quest-idd": {
+      "description": "Guildhall from the working tree plus the IDD-framework plugin, as installed together in practice: /guildhall:quest",
+      "plugins": [
+        {
+          "path": "plugin"
+        },
+        {
+          "path": "../grillergeek/idd-framework/plugin"
+        }
+      ],
       "prompt_template": "/guildhall:quest {prompt}",
       "model": "opus"
     },
@@ -23,7 +43,12 @@
     },
     "quest-main": {
       "description": "Guildhall as of the main branch, for A/B against a working-tree change",
-      "plugins": [{"ref": "main", "subdir": "plugin"}],
+      "plugins": [
+        {
+          "ref": "main",
+          "subdir": "plugin"
+        }
+      ],
       "prompt_template": "/guildhall:quest {prompt}",
       "model": "opus"
     }

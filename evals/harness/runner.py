@@ -77,10 +77,12 @@ def resolve_arm(arm: Arm, cache: Path) -> Arm:
             source = Path(spec["path"])
             source = source if source.is_absolute() else REPO / source
             entry = {"kind": "path", "path": str(source)}
-            try:
-                entry["sha"] = _git_out("rev-parse", "HEAD")
-                entry["dirty"] = bool(_git_out("status", "--porcelain", "--", str(source)))
-            except subprocess.CalledProcessError:
+            try:  # the commit of whichever repository holds the plugin, which need not be this one
+                where = ["-C", str(source)]
+                entry["sha"] = _git_out(*where, "rev-parse", "HEAD")
+                entry["repo"] = _git_out(*where, "config", "--get", "remote.origin.url")
+                entry["dirty"] = bool(_git_out(*where, "status", "--porcelain", "--", "."))
+            except (subprocess.CalledProcessError, OSError):
                 pass
             sources.append(entry)
             # Run from a snapshot, never in place: runs execute plugin scripts (and Python
