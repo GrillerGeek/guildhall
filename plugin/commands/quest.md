@@ -97,7 +97,7 @@ Only when the user asks for a model diagnostic, dispatch it once with the
 explicit `haiku` request, deliberately different from its `sonnet` frontmatter:
 
 ```
-Agent(subagent_type: "guildhall:model-echo", model: "haiku", description: "Collect model diagnostic hint", prompt: "Report the model hint available to you.")
+Agent(subagent_type: "guildhall:model-echo", model: "haiku", description: "Collect model diagnostic hint", run_in_background: false, prompt: "Report the model hint available to you.")
 ```
 
 Record `model_check: "unverified hint: <reply>"`. It never blocks ordinary
@@ -251,6 +251,7 @@ Agent(
   subagent_type: <adventurer-agent-type>,
   model: <literal supported model resolved in Step 3.9 using user → role → roster/frontmatter default>,
   description: <short description of the dispatch>,
+  run_in_background: false,
   prompt: <full handoff context — see template below>
 )
 ```
@@ -266,6 +267,7 @@ Agent(
   subagent_type: "guildhall:test-author",
   model: "sonnet",
   description: "Write failing tests from reservations spec",
+  run_in_background: false,
   prompt: "You are Seraphine Dawnveil, the test-author. === MISSION === ..."
 )
 ```
@@ -309,6 +311,7 @@ Agent(
 - The post-green review fan-out (Oriana ∥ Cassian ∥ any gated reviewers ∥ Vera if UI ∥ Lior if Vera fired) is parallel: same assistant message, multiple `Agent` calls. They all read the same diff; they all write to disjoint targets — Oriana, Vance, Thalia, Cassia, Garran, Ysolde, and Lior are stdout-only; Cassian writes to named docs; Vera writes to test files. Disjointness is the file-level guarantee that makes parallel dispatch safe.
 - `pr-author` is always last in the sequence — he needs the completed picture (all reviews in, final diff). `fog-cartographer` (Wren) is the one dispatch allowed alongside him: she reads the finished plan file and writes only under `docs/explorations/`, disjoint from everything Rook reads and emits.
 - Before firing parallel dispatches, verify the independence claim: if two parallel dispatches could touch the same file, serialize them instead.
+- Dispatch in the foreground (`run_in_background: false` on every `Agent` call). Each quest step waits on its adventurers anyway, and foreground calls in one message still run together. A background dispatch leaves you waiting on completion notifications, which costs turns, and a wakeup you schedule while waiting can fire after your report and replace it as your last message. So schedule no wakeups during a quest, and make the Step 6 report your final message.
 
 #### Handoff template
 
