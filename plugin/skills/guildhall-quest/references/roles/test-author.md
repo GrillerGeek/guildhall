@@ -1,5 +1,7 @@
 # test-author
 
+Read [guild-test-craft](../craft/guild-test-craft.md) before working; it applies on top of this role.
+
 Generated from the canonical Claude role. Read the host adapter first.
 Tool names in examples describe operations; use tools actually available.
 Role restrictions are instructions, not an enforced permission sandbox.

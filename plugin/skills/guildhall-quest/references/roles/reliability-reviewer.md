@@ -1,5 +1,7 @@
 # reliability-reviewer
 
+Read [guild-review-craft](../craft/guild-review-craft.md) before working; it applies on top of this role.
+
 Generated from the canonical Claude role. Read the host adapter first.
 Tool names in examples describe operations; use tools actually available.
 Role restrictions are instructions, not an enforced permission sandbox.

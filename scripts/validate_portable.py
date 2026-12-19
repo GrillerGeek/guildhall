@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-from build_portable import build, ROOT, DEST, DESTINATIONS
+from build_portable import build, ROOT, DEST, DESTINATIONS, CRAFT_SKILLS
 
 
 def validate(root: Path = ROOT) -> None:
@@ -50,7 +50,7 @@ def validate(root: Path = ROOT) -> None:
         raise ValueError('unexpected manifest fields')
     if codex.get('skills') != './skills/':
         raise ValueError('skills must use fixed plugin-local discovery')
-    if sorted(p.name for p in (root/'plugin/skills').iterdir()) != sorted(p.name for p in DESTINATIONS):
+    if sorted(p.name for p in (root/'plugin/skills').iterdir()) != sorted([p.name for p in DESTINATIONS] + list(CRAFT_SKILLS)):
         raise ValueError('unexpected skill inventory')
     for destination in DESTINATIONS:
         for file in (root/destination).rglob('*.md'):
