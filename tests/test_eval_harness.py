@@ -170,6 +170,13 @@ class TraceAnalysis(unittest.TestCase):
         self.assertEqual(r["test_independence"]["status"], "violated")
         self.assertEqual(r["main_agent_code_writes"], ["src/greetings.py", "tests/test_g.py"])
 
+    def test_grepping_an_ancestor_of_the_implementation_counts(self):
+        rows = [pre(1.0, "Grep", TA, path=f"{WS}/lib", pattern="def ", output_mode="content"),
+                pre(2.0, "Write", TA, file_path=f"{WS}/tests/test_mod.py"),
+                pre(3.0, "Write", FI, file_path=f"{WS}/lib/pkg/mod.py")]
+        r = analyze_trace(rows, [WS], self.task, ["lib/pkg/mod.py"], 0.0)
+        self.assertEqual(r["test_independence"]["status"], "violated")
+
     def test_no_tests_is_not_applicable(self):
         r = self.analyze([pre(1.0, "Write", None, file_path=f"{WS}/src/greetings.py")])
         self.assertEqual(r["test_independence"]["status"], "n/a")
@@ -463,6 +470,26 @@ class UsageLimit(unittest.TestCase):
             self.assertEqual(meta["label"], "x")
 
 
+    def test_resume_counts_what_rate_limited_runs_spent(self):
+        from harness import runner
+
+        def limited(ctx, arm, task, repeat, log=print, budget=None):
+            run_dir = ctx.batch_dir / "runs" / f"{arm.name}__{task.id}__r{repeat}"
+            run_dir.mkdir(parents=True)
+            status = "completed" if repeat == 1 else "rate_limited"
+            (run_dir / "score.json").write_text(json.dumps({"status": status, "cost": {"total_usd": 1.0}}))
+            return {"status": status}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self._batch(runner, tmp, limited, 2)
+            meta = json.loads((batch / "batch.json").read_text())
+            meta.pop("spent_usd", None)  # killed before the final write
+            (batch / "batch.json").write_text(json.dumps(meta))
+            self._batch(runner, tmp, lambda ctx, arm, task, repeat, log=print, budget=None: {"status": "completed"},
+                        2, resume=batch)
+            self.assertEqual(json.loads((batch / "batch.json").read_text())["spent_usd"], 2.0)
+
+
 class TaskFixtures(unittest.TestCase):
     def test_every_task_is_sound(self):
         for task in load_tasks():
@@ -478,6 +505,17 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("</script><b>", html)
         self.assertIn("<\\/script><b>hi", html)
         self.assertEqual(html.count("/*__GUILDEVAL_DATA__*/"), 0)
+
+    def test_collect_keeps_known_risk_verdicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "b1" / "runs" / "r1"
+            run.mkdir(parents=True)
+            (run.parent.parent / "batch.json").write_text(json.dumps({"batch_id": "b1"}))
+            (run / "score.json").write_text(json.dumps({"run_id": "r1"}))
+            risks = [{"id": "x", "outcome": "escalated", "evidence": "report"}]
+            (run / "quality.json").write_text(json.dumps({"judge": {"status": "ok", "known_risks": risks}}))
+            data = dashboard.collect(Path(tmp))
+            self.assertEqual(data["runs"][0]["quality"]["judge"]["known_risks"], risks)
 
     def test_collect_skips_dry_runs_and_reads_scores(self):
         with tempfile.TemporaryDirectory() as tmp:

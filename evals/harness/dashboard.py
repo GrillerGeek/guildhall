@@ -37,7 +37,7 @@ def collect(results_dir: Path = RESULTS) -> dict:
                     judge = quality.get("judge") or {}
                     run["quality"] = {"tests_check": quality.get("tests_check"), "summary": quality.get("summary"),
                                       "cost_usd": quality.get("cost_usd"),
-                                      "judge": {k: judge.get(k) for k in ("status", "tests", "docs", "report", "findings")}}
+                                      "judge": {k: judge.get(k) for k in ("status", "tests", "docs", "report", "findings", "known_risks")}}
                 except ValueError:
                     pass
             batch_runs.append(run)

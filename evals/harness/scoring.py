@@ -271,7 +271,8 @@ def analyze_trace(trace: list[dict], workspace_roots: list[str], task: Task, imp
     reads = []   # (ts, agent_key, label, relpath-or-desc, strength, tool)
     dispatches = []
     questions = 0
-    impl_dirs = sorted({f.rsplit("/", 1)[0] for f in impl_files if "/" in f})
+    # Every ancestor directory, so a grep of src/ counts when the code lives in src/pkg/mod.py.
+    impl_dirs = sorted({f.rsplit("/", n)[0] for f in impl_files for n in range(1, f.count("/") + 1)})
     for e in tools:
         key = e.get("agent_id") or "main"
         label = short_agent(e.get("agent_type"))

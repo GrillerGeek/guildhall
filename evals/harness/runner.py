@@ -350,6 +350,7 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
     disabled = disable_map(installed_plugins(claude_bin)) if shutil.which(claude_bin) else {}
     plan = [(arm, task, r) for r in range(1, repeats + 1) for task in tasks for arm in arms]
     prior: dict = {}
+    resumed_spend = 0.0
     if resume:
         # Finish an interrupted batch in place: rerun only what never ran or hit the account's
         # usage limit, and count what the batch already spent against the same cap.
@@ -357,6 +358,9 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         prior = json.loads((batch_dir / "batch.json").read_text())
         batch_id, label = prior["batch_id"], label or prior.get("label", "")
         plan = [item for item in plan if _needs_run(batch_dir, f"{item[0].name}__{item[1].id}__r{item[2]}")]
+        # Count what every run recorded before the reruns' folders go: a run that hit the usage
+        # limit may already have spent money, and a killed batch never wrote its final spent_usd.
+        resumed_spend = recorded_spend(batch_dir)
         for arm, task, r in plan:
             shutil.rmtree(batch_dir / "runs" / f"{arm.name}__{task.id}__r{r}", ignore_errors=True)
     else:
@@ -365,7 +369,7 @@ def run_batch(arms: list[Arm], tasks: list[Task], repeats: int, *, label: str, j
         batch_dir.mkdir(parents=True)
     ctx = BatchContext(batch_id, batch_dir, label, claude_bin, version, disabled, work, keep_workspaces,
                        harness_sha, dry_run, budget_override,
-                       spent=max(prior.get("spent_usd") or 0.0, recorded_spend(batch_dir) if prior else 0.0))
+                       spent=max(prior.get("spent_usd") or 0.0, resumed_spend if prior else 0.0))
     batch_meta = {
         "batch_id": batch_id, "label": label, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "claude_code_version": version, "harness_sha": harness_sha, "repeats": repeats,

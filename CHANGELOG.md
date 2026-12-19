@@ -4,6 +4,10 @@
 
 - Add a doc consistency check to `/quest` feature mode, before RED. Mordain compares the spec with the IDD documents it was derived from. It checks the copied Expectations against their files, each edge case against its own description, and the Product's decisions and glossary against the spec, including decisions no spec repeats. It also checks the Product against itself. The spec is corrected through `docs-writer` before tests are written. Conflicts in higher-ranked documents go to the user as open items. Every disagreement is recorded in the plan and reported at quest close. In three runs of the Shed v3 eval task, an Opus parent already did this without being told to (15 of 15 planted conflicts reported, against 13 of 15 for plain Claude Code). Writing it down keeps the behavior from depending on the parent model.
 - Settle an unclear Expectation from the documents above the spec, or ask the user, instead of routing it to `spec-reviewer`, which reviews finished output against a spec.
+- Make the same rule hold where an adventurer returns an ambiguous spec, and in Bruga's own process, which no longer routes to `spec-reviewer`.
+- `docs-writer` accepts a list of corrections in place of a diff for pre-RED spec and plan corrections.
+- Judge a gate by its own output, not by the exit status of a command that also carries a progress update, since a refused update exits 2.
+- Eval harness: a grep of any directory above the implementation counts as reading it; resume counts what rate-limited runs already spent; the dashboard shows the known-risk verdicts.
 
 ## 0.22.0 — Unreleased
 

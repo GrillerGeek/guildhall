@@ -86,7 +86,10 @@ you can do. Chain the updates for one handoff with `&&` into a single helper
 run, and attach it to a command you are already running (the gate check, the
 suite, `git show --stat`). A parallel fan-out takes one chain when fired and one
 when the last reviewer returns. The one standalone call is `wait`, immediately
-before asking or stopping for the user.
+before asking or stopping for the user. Judge the gate by its own output (the
+test counts, the commit shown), not by the exit status of the combined command:
+the helper exits 2 when it refuses an update, so that status can read as a
+failed gate, or hide one.
 
 | When | Command |
 | --- | --- |

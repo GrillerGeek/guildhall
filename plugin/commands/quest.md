@@ -431,7 +431,10 @@ that variable is unset, `Glob` for it once under the installed plugin).
   `git show --stat`, the suite run — or to the dispatch's own message. A parallel
   fan-out gets one chain when it is fired and one when the last reviewer
   returns: never a call per returning reviewer. The only standalone call is
-  `wait`, immediately before asking or stopping for the user.
+  `wait`, immediately before asking or stopping for the user. Judge the gate
+  by its own output (the test counts, the commit shown), not by the exit status
+  of the combined command: `progress.py` exits 2 when it refuses an update, so
+  that status can read as a failed gate, or hide one.
 - Tell the user once, at plan time, how to watch.
 
 ## Explicit non-goals
@@ -456,7 +459,7 @@ that variable is unset, `Glob` for it once under the installed plugin).
 - If you're about to dispatch an adventurer **in feature or debug mode**, you must first have written the plan file. In prototype mode, you must have a `TodoWrite` plan with at least 3 items. (The docs fast lane is exempt — Step 0 dispatches Pip directly with no plan checklist. Two other dispatches legitimately precede the plan file: the Step 2 `model-echo` diagnostic when the user asked for one, and a Step 3.4 pre-plan `architecture-reviewer` consult — Aldric's alternatives inform the plan, so he may fire before it is written.)
 - Every `Agent(...)` dispatch must include the `model` parameter. No exceptions. Guildhall adventurers use supported user → role → roster/frontmatter default (Step 3.9); external IDD-framework agents dispatch with `model: "sonnet"` (Step 4 namespace note). If you read an agent file and cannot determine its `model:`, flag it and stop rather than dispatching without the parameter.
 - If you're about to report "done," you must first have run the test suite and confirmed green (or confirmed there are no tests to run and stated that explicitly).
-- If an adventurer returns "I can't complete this because the spec is ambiguous" or "I need to read implementation code" (Seraphine only), stop. Route to the user or the relevant IDD agent. Do not dispatch a different adventurer to work around the blocker.
+- If an adventurer returns "I can't complete this because the spec is ambiguous" or "I need to read implementation code" (Seraphine only), stop. Settle an ambiguity from the documents above the spec where they answer it (the doc consistency check in Step 3.2), recording it as a disagreement; otherwise route to the user or the relevant IDD agent. Do not dispatch a different adventurer to work around the blocker.
 - If an `Oriana` finding is `high` severity, stop before Rook. Surface to the user.
 
 Use [bounded input delivery](../skills/guildhall-quest/references/input-delivery.md)
