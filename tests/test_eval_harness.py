@@ -532,3 +532,23 @@ class Dashboard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunDirPaths(unittest.TestCase):
+    def test_relative_run_paths_resolve_to_absolute(self):
+        import guildeval  # noqa: E402
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "batch" / "runs" / "r1"
+            run.mkdir(parents=True)
+            (run / "meta.json").write_text("{}")
+            (run / "score.json").write_text("{}")
+            cwd = Path.cwd()
+            try:
+                import os
+                os.chdir(tmp)
+                args = type("Args", (), {"paths": ["batch/runs/r1"]})()
+                found = guildeval.run_dirs(args)
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].is_absolute())

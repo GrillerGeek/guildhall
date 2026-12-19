@@ -115,7 +115,7 @@ def cmd_rescore(args) -> int:
     work = Path(tempfile.mkdtemp(prefix="guildeval-rescore-"))
     targets = []
     for p in args.paths or [str(results_dir(args))]:
-        path = Path(p)
+        path = Path(p).resolve()  # later steps run git in other directories
         targets += [path] if (path / "meta.json").exists() else sorted(d.parent for d in path.rglob("meta.json"))
     for run_dir in targets:
         meta = json.loads((run_dir / "meta.json").read_text())
@@ -131,7 +131,7 @@ def cmd_rescore(args) -> int:
 def run_dirs(args) -> list[Path]:
     targets = []
     for p in args.paths or [str(results_dir(args))]:
-        path = Path(p)
+        path = Path(p).resolve()  # later steps run git in other directories
         targets += [path] if (path / "meta.json").exists() else sorted(d.parent for d in path.rglob("meta.json"))
     return [t for t in targets if (t / "score.json").exists()]
 
