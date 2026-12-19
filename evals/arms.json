@@ -28,6 +28,19 @@
       "prompt_template": "/guildhall:quest {prompt}",
       "model": "opus"
     },
+    "quest-idd-sonnet": {
+      "description": "quest-idd with a Sonnet parent session: Mordain inherits the session model, so this measures the quest most sessions on Sonnet actually run",
+      "plugins": [
+        {
+          "path": "plugin"
+        },
+        {
+          "path": "../grillergeek/idd-framework/plugin"
+        }
+      ],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "sonnet"
+    },
     "plain": {
       "description": "Plain Claude Code, no plugin. The reference point the harness post argues for.",
       "plugins": [],
