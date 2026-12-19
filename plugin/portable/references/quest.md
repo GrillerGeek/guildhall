@@ -190,7 +190,10 @@ Use fresh contexts, respect host capacity and await every selected result.
 
 Any high-severity security, observability, reliability, performance, migration
 or accessibility finding stops closure. Record medium/low/info findings with
-owners/follow-up. Validate docs with existing tooling when available; run Vera's
+owners/follow-up. Validate docs with existing tooling when available. Route
+stale user-facing text Cassian lists outside his named docs into the same fix
+round as reviewer findings, or record it as an open item when the wording needs
+a product decision. Run Vera's
 actual UI tests. UI failures need a new feature cycle or a user decision.
 A review-fix round that adds or changes a regex, pattern or parser running on
 untrusted input re-dispatches the reviewer whose finding it fixes on the fix

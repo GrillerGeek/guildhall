@@ -32,6 +32,24 @@ class PortableTests(unittest.TestCase):
         self.assertIn('baseline-to-current-worktree evidence', role)
         self.assertNotIn('the diff Mordain names (base + HEAD SHAs', role)
 
+    def test_portable_vera_reads_only_ui_implementation(self):
+        build(self.root)
+        role = (self.root/DEST/'references/roles/ui-test-author.md').read_text()
+        self.assertIn('you may read UI implementation code', role)
+        self.assertNotIn('you may read implementation code', role)
+
+    def test_roles_link_the_craft_skills_they_preload(self):
+        build(self.root)
+        for role, skill in (('test-author', 'guild-test-craft'),
+                            ('docs-writer', 'guild-docs-craft'),
+                            ('security-reviewer', 'guild-review-craft')):
+            text = (self.root/DEST/'references/roles'/f'{role}.md').read_text()
+            self.assertIn(f'[{skill}](../craft/{skill}.md)', text)
+        agent = self.root/'plugin/agents/test-author.md'
+        agent.write_text(agent.read_text().replace('skills: [guild-test-craft]', 'skills: [guild-missing-craft]'))
+        with self.assertRaisesRegex(ValueError, 'unknown craft skill'):
+            build(self.root)
+
     def test_copied_bundle_has_no_source_dependency(self):
         bundle = self.root/DEST
         saved = {p.relative_to(bundle):p.read_bytes() for p in bundle.rglob('*') if p.is_file()}

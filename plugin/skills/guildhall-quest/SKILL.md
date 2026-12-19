@@ -30,7 +30,6 @@ Leave portable model/effort overrides unset when no supported choice was made.
 Do not translate Claude model aliases into another provider's names. Claude
 adventurers never use Fable, including full model IDs. Report requested settings
 separately from trusted host model metadata; otherwise record observed `unknown`.
-Legacy Jev routing policies and approvals are no longer read or applied.
 
 The installed bundle contains its own role and workflow references. Resolve
 these paths from this skill directory, not from the consuming project. Read
@@ -53,4 +52,4 @@ handoff, resume and closure; preserve conflicts, partial saves, feedback sources
 and unknown delivery. A checkpoint or browser control cannot accept a proposal,
 change consuming-project IDD status or establish readiness. Keep review HTML,
 solution proposals and Page chats out of Seraphine's independent Spec/API/test
-handoff. No host hook equivalence or live-model quality follows from packaging.
+handoff.

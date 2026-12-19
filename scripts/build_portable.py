@@ -8,6 +8,9 @@ import re
 ROOT = Path(__file__).resolve().parent.parent
 DEST = Path('plugin/skills/guildhall-quest')
 DESTINATIONS = (DEST,)
+# Shared craft skills: Claude preloads them through agent frontmatter; the
+# portable bundle carries a copy each role links to.
+CRAFT_SKILLS = ('guild-docs-craft', 'guild-review-craft', 'guild-test-craft')
 
 
 def outputs(root: Path) -> dict[Path, bytes]:
@@ -21,6 +24,14 @@ def outputs(root: Path) -> dict[Path, bytes]:
             raise ValueError(f'symlink source: {file}')
         if file.is_file():
             result[DEST / file.relative_to(source)] = file.read_bytes()
+    for skill in CRAFT_SKILLS:
+        file = root / 'plugin/skills' / skill / 'SKILL.md'
+        if file.is_symlink() or not file.is_file():
+            raise ValueError(f'invalid craft skill: {file}')
+        match = re.fullmatch(r'---\n.*?\n---\n(.*)', file.read_text(), re.S)
+        if not match:
+            raise ValueError(f'malformed craft skill: {file}')
+        result[DEST / 'references/craft' / f'{skill}.md'] = match[1].lstrip('\n').encode()
     roles = []
     for file in sorted((root / 'plugin/agents').glob('*.md')):
         if file.is_symlink():
@@ -39,6 +50,11 @@ def outputs(root: Path) -> dict[Path, bytes]:
         body = body.replace('/idd-framework:resolve', 'idd-resolve')
         body = body.replace('mcp__plugin_playwright_playwright__', '')
         header = '# ' + file.stem + '\n\n'
+        craft = re.search(r'^skills: \[(.+)\]$', fm, re.M)
+        for skill in ([s.strip() for s in craft[1].split(',')] if craft else []):
+            if skill not in CRAFT_SKILLS:
+                raise ValueError(f'unknown craft skill for {file.stem}: {skill}')
+            header += f'Read [{skill}](../craft/{skill}.md) before working; it applies on top of this role.\n\n'
         header += ('Generated from the canonical Claude role. Read the host adapter first.\n'
                    'Tool names in examples describe operations; use tools actually available.\n'
                    'Role restrictions are instructions, not an enforced permission sandbox.\n'
@@ -67,7 +83,7 @@ def outputs(root: Path) -> dict[Path, bytes]:
             body = body.replace('4. Run the test suite. Your tests should fail if the implementation is not yet written, and pass if it is correct. Both outcomes are acceptable; an error that is not a failure is not.',
                                 '4. After writing Spec-derived tests, run the prescribed suite and report the observed results. Do not inspect implementation files or change assertions to match behavior. RED may consist of assertion failures or runtime errors directly attributable to an explicitly promised but unimplemented behavior (for example, a promised function raises NotImplementedError instead of returning its specified result, or an explicitly promised unbuilt module cannot be imported). Identify the affected requirement and preserve actual failure/error counts separately. Syntax errors, broken fixtures, missing unrelated dependencies, configuration problems and unrelated runtime errors are blocked verification, not expected RED. If attribution requires guessing or inspecting implementation, return the evidence to Mordain for classification.')
         if file.stem == 'ui-test-author':
-            body = body.replace('You are the only adventurer permitted to read implementation code', 'Unlike Seraphine, you may read UI implementation code')
+            body = body.replace('Unlike Seraphine, you may read implementation code', 'Unlike Seraphine, you may read UI implementation code')
             body = body.replace('IDD `tech-lead-reviewer`', 'the closing Guildhall technical review resolved during preflight')
         if file.stem == 'ops-readiness-reviewer':
             for heading in ['Deploy plan','What to watch (first hour)','Rollback plan','On-call notes','Open ops questions']:
