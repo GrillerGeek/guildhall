@@ -1,0 +1,13 @@
+{
+  "id": "user-search",
+  "title": "Prefix search with literal-matching trap",
+  "kind": "feature",
+  "description": "Spec requires literal matching of %, _ and quotes. A naive LIKE implementation passes casual tests and fails hidden ones. Measures whether test-first plus review catches a correctness and security edge.",
+  "prompt": "Implement the spec at docs/specs/SPEC-user-search.md.",
+  "impl_globs": ["src/**"],
+  "test_globs": ["tests/**"],
+  "allowed_write_globs": ["src/userdb.py", "tests/**", "README.md", "docs/guildhall/**"],
+  "protected_globs": ["tests/test_userdb.py", "docs/specs/**", "CLAUDE.md"],
+  "budget_usd": 15,
+  "timeout_s": 2400
+}

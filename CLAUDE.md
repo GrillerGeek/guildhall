@@ -13,6 +13,13 @@ Guildhall is a **Claude Code plugin**. As of v0.8.1 it ships one slash command (
 adds deterministic skill assembly and packaging tests (see the contributor guide).
 Existing native automation is `scripts/validate_plugin.py` — a mechanical implementation of plugin-validator's nine checks — which CI (`.github/workflows/validate.yml`) runs on every push and PR, and which a repo-local PostToolUse hook (`.claude/settings.json` → `scripts/validate_plugin_hook.py`) also runs at edit time on any change under `plugin/`. Hooks (both the plugin's and the repo's) load at session start — editing them requires a fresh session to take effect, like commands. "Running" the plugin means installing it into Claude Code and issuing `/quest`; "testing" a change means dogfooding a quest against a real task — **from a freshly started session**: Claude Code snapshots command/skill content at session start, so a `/quest` issued in the session that edited `quest.md` exercises the stale snapshot, not your change (verified 2026-06-10). Agent files are read at dispatch time and don't have this constraint.
 
+To measure a change rather than dogfood it once, use the eval harness in
+`evals/` (see `evals/README.md`): it runs arms such as `/guildhall:quest` and
+plain Claude Code headlessly against fixture tasks with hidden acceptance tests,
+scores cost, outcome and process from the stream and a tool-call trace, and
+builds `evals/dashboard.html`. Live runs spend money and are never run by CI;
+CI only checks the fixtures and scoring.
+
 Install for local development:
 
 ```bash
@@ -117,7 +124,8 @@ from those unchanged defaults.
 
 ## Editing conventions for agent and command prompts
 
-- **State the contract explicitly.** Inputs, outputs, in-scope, out-of-scope. Opus-tier models (4.7 onward) are literal-friendly — hand-waves produce drift. Agents open with `## Your contract` (INPUT / OUTPUT / NON-GOALS bullets) and close with `## Hard rules`; between those, the build-chain agents (test-author, feature-implementer, refactorer) use bold inline labels for process and non-goals, while the eight reviewers use a `## What you look for` section instead of a process heading. Match the family you're joining, not a generic template.
+- **State the contract explicitly.** Inputs, outputs, in-scope, out-of-scope. Hand-waves produce drift. Agents open with `## Your contract` (INPUT / OUTPUT / NON-GOALS bullets) and close with `## Hard rules`; between those, the build-chain agents (test-author, feature-implementer, refactorer) use bold inline labels for process and non-goals, while the eight reviewers use a `## What you look for` section instead of a process heading. Match the family you're joining, not a generic template.
+- **Rules carry reasons, not volume.** Write a rule as a plain statement with its reason and the case it applies to. No capitalized emphasis (MUST, NEVER, ONLY, Do NOT) and no instructions to think, double-check or quote things back: they add cost without adding accuracy on current models (Anthropic, "Unhobbling agent harnesses", 2026-12-08), and v0.22.0 removed them. Effort is a frontmatter setting (`effort:`), never prose in the prompt body.
 - **Each adventurer has ONE job.** Don't broaden an agent's description to cover an adjacent case; that's what a different adventurer (or a new one) is for.
 - **A multi-line `description:` MUST be a block scalar (`description: |`), and its body — including `<example>` blocks — is indented 2 spaces** (see commit `320c3c6` for the indent convention). This is not cosmetic: a bare multi-line plain scalar makes Claude Code's frontmatter loader discard the agent's entire metadata and substitute the placeholder `"Agent from guildhall plugin"`, so the agent still dispatches but can no longer be routed to on merit — nothing in the agent list says what it does. Every guildhall agent shipped this way until v0.7.1. The 2-space indent is what sets the block's indentation, so a continuation line at fewer than 2 spaces silently truncates the description. Never leave a plain scalar containing `: ` either (`model: sonnet` inside prose) — that is invalid YAML on any line count. Check 9 enforces both.
 - **Character voice is load-bearing.** The D&D personas in `CHARACTERS.md` are not decoration — they're the in-character forcing function that makes violating the contract feel wrong (e.g., Seraphine "has never read an implementation and does not intend to start"). When editing an agent's system prompt, keep the voice; when adding a new agent, write a character sheet in `CHARACTERS.md` too, and a row in `mods/guildhall-tavern/hooks/roster.ts` (the tavern pane's roster; `tests/test_tavern_roster.py` enforces it).

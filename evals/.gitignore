@@ -1,0 +1,4 @@
+# Raw evidence is large and reproducible from the run; scores and batch.json are kept.
+results/*/runs/*/raw/
+dashboard.html
+__pycache__/

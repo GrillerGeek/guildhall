@@ -1,0 +1,6 @@
+{
+  "_note": "Training-data cutoff (YYYY-MM) per model ID, used to flag replay tasks whose source change predates the model's training data. Add an entry only from a published or vendor-stated cutoff; a model with no entry is reported as overlap 'unknown'.",
+  "cutoffs": {
+    "claude-opus-5-5": "2026-06"
+  }
+}

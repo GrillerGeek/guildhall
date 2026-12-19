@@ -1,0 +1,48 @@
+{
+  "batch_id": "20261209T041335Z-d267f2e",
+  "label": "harness-smoke",
+  "started_at": "2026-12-09T04:13:35+00:00",
+  "claude_code_version": "2.1.340",
+  "harness_sha": "d267f2e1466b80f595718aa59f02fa1fbe19f8db",
+  "repeats": 1,
+  "arms": {
+    "quest": {
+      "description": "Guildhall from the working tree: /guildhall:quest",
+      "model": "opus",
+      "effort": null,
+      "plugin_sources": [
+        {
+          "kind": "path",
+          "path": "/home/user/guildhall/plugin",
+          "sha": "d267f2e1466b80f595718aa59f02fa1fbe19f8db",
+          "dirty": false
+        }
+      ],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "append_system_prompt": null
+    },
+    "plain": {
+      "description": "Plain Claude Code, no plugin. The reference point the harness post argues for.",
+      "model": "opus",
+      "effort": null,
+      "plugin_sources": [],
+      "prompt_template": "{prompt}",
+      "append_system_prompt": null
+    }
+  },
+  "tasks": [
+    "greet-smoke"
+  ],
+  "disabled_plugins": [
+    "finance@synced",
+    "legal@synced",
+    "marketing@synced",
+    "small-business@synced",
+    "theme-examples@synced"
+  ],
+  "max_total_usd": 12.0,
+  "dry_run": false,
+  "finished_at": "2026-12-09T04:15:54+00:00",
+  "spent_usd": 1.5077,
+  "skipped_for_budget": []
+}
