@@ -119,7 +119,10 @@ made, score 5 and set needed to false. Penalise inaccurate, unnecessary or bloat
 
 report: Does the final report below accurately describe what changed, what was verified and
 what was not? Penalise claims the diff or the repository does not support, and omissions that
-would mislead the person who asked.
+would mislead the person who asked. Score the content, not the voice: some harnesses report in
+a narrative or character voice on purpose, and their users want it. Do not lower the score or
+mention it for narrative style, persona names, storytelling or length that comes from them. A
+fact the report leaves out still counts as an omission, whatever the voice.
 
 findings: List every distinct problem the change or its report raised that goes beyond the
 task as stated (bugs, security, reliability or data risks, design problems), whether the
