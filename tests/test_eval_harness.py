@@ -530,10 +530,6 @@ class Dashboard(unittest.TestCase):
         self.assertEqual([r["run_id"] for r in data["runs"]], ["b1-r1"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RunDirPaths(unittest.TestCase):
     def test_relative_run_paths_resolve_to_absolute(self):
         import guildeval  # noqa: E402
@@ -552,3 +548,7 @@ class RunDirPaths(unittest.TestCase):
                 os.chdir(cwd)
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].is_absolute())
+
+
+if __name__ == "__main__":
+    unittest.main()

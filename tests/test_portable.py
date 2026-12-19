@@ -40,9 +40,11 @@ class PortableTests(unittest.TestCase):
 
     def test_roles_link_the_craft_skills_they_preload(self):
         build(self.root)
-        for role in ('test-author', 'docs-writer', 'security-reviewer'):
+        for role, skill in (('test-author', 'guild-test-craft'),
+                            ('docs-writer', 'guild-docs-craft'),
+                            ('security-reviewer', 'guild-review-craft')):
             text = (self.root/DEST/'references/roles'/f'{role}.md').read_text()
-            self.assertRegex(text, r'\]\(\.\./craft/guild-[a-z]+-craft\.md\)')
+            self.assertIn(f'[{skill}](../craft/{skill}.md)', text)
         agent = self.root/'plugin/agents/test-author.md'
         agent.write_text(agent.read_text().replace('skills: [guild-test-craft]', 'skills: [guild-missing-craft]'))
         with self.assertRaisesRegex(ValueError, 'unknown craft skill'):
