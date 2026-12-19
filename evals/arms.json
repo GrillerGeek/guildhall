@@ -64,6 +64,27 @@
       ],
       "prompt_template": "/guildhall:quest {prompt}",
       "model": "opus"
+    },
+    "quest-sonnet": {
+      "description": "Guildhall from the working tree with a Sonnet parent session: /guildhall:quest",
+      "plugins": [
+        {
+          "path": "plugin"
+        }
+      ],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "sonnet"
+    },
+    "quest-sonnet-main": {
+      "description": "Guildhall as of the main branch with a Sonnet parent session, for A/B against quest-sonnet",
+      "plugins": [
+        {
+          "ref": "main",
+          "subdir": "plugin"
+        }
+      ],
+      "prompt_template": "/guildhall:quest {prompt}",
+      "model": "sonnet"
     }
   }
 }
