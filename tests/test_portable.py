@@ -26,6 +26,12 @@ class PortableTests(unittest.TestCase):
         validate(self.root)
         self.assertEqual(len(list((self.root/DEST/'references/roles').glob('*.md'))),19)
 
+    def test_docs_writer_keeps_its_portable_input_contract(self):
+        build(self.root)
+        role = (self.root/DEST/'references/roles/docs-writer.md').read_text()
+        self.assertIn('baseline-to-current-worktree evidence', role)
+        self.assertNotIn('the diff Mordain names (base + HEAD SHAs', role)
+
     def test_copied_bundle_has_no_source_dependency(self):
         bundle = self.root/DEST
         saved = {p.relative_to(bundle):p.read_bytes() for p in bundle.rglob('*') if p.is_file()}

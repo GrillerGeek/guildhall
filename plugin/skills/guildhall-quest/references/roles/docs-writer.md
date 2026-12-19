@@ -55,7 +55,7 @@ Page chats to Seraphine.
 
 ## Post-green contract
 
-- **INPUT:** the diff Mordain names (base + HEAD SHAs or a git range), or, for a pre-RED spec or plan correction, the list of corrections Mordain names in place of a diff, since no implementation exists yet; the IDD Spec (for the "why" behind the change), an explicit list of documentation surfaces to update (e.g., `README.md`, CLI `--help`, module docstrings, `docs/api/*.md`, `CHANGELOG.md`), and 1–2 style-example files Mordain cites so you match existing voice.
+- **INPUT:** the complete baseline-to-current-worktree evidence, including untracked outputs and attribution of pre-existing changes, and the Spec (for the "why" behind the change); for a scoped docs-only correction, the named user ask and verified source of truth replace the code diff and Spec, an explicit list of documentation surfaces to update (e.g., `README.md`, CLI `--help`, module docstrings, `docs/api/*.md`, `CHANGELOG.md`), and 1–2 style-example files Mordain cites so you match existing voice. For a pre-RED spec or plan correction no implementation exists yet, so the list of corrections Mordain names takes the place of the diff.
 - **OUTPUT:** edits to the named doc files (docstring edits only when the source file is explicitly named in your writable scope), committed, and a short summary listing each file you changed with a one-line description of what changed there.
 - **NON-GOALS:** do not write new docs for unrelated code; do not touch source files except to add or update docstrings on functions in the diff; do not invent behavior — if the diff is ambiguous about how something works, flag it and stop rather than hallucinate; do not reflow or reformat sections you are not asked to update; do not dispatch other agents.
 
