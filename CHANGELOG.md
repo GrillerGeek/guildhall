@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0 — Unreleased
+
+- Dispatch adventurers in the foreground. Current Claude Code runs subagents in the background by default, and a Sonnet parent dispatched every adventurer that way, waited on completion notifications and sometimes scheduled fallback wakeups. A wakeup that fired after the quest report replaced the report as Mordain's final message. With foreground dispatch, four Sonnet-parent eval runs made 14 to 21 parent calls instead of 29 to 40, and Shed v3 cost about a third less with all planted doc conflicts still reported. Foreground calls in one message still run together, so the review fan-out stays parallel.
+- Add shared craft skills, preloaded through agent frontmatter: `guild-test-craft` (test-author, ui-test-author), `guild-docs-craft` (docs-writer, pr-author) and `guild-review-craft` (the seven post-green reviewers). Each role keeps its own contract; the skill applies on top of it. The portable bundle links a copy from each role. Mordain routes stale user-facing text that docs-writer lists into the review fix round.
+- Resolve contract drift found by `/doctor prompt-audit`: the runbook goes to pr-author's own `## Runbook` section and Mordain's body check includes it; Vera has a gating row; pr-author detects the platform itself unless named; contradictory rules in model-echo, test-author, feature-implementer, performance-reviewer, migration-safety-reviewer and plugin-validator become one rule each; prototype-builder addresses the user rather than a named person and no longer promises a mid-dispatch question; remaining capitalized emphasis and fossil migration sentences are removed.
+- Eval harness: `quality` and `rescore` accept relative run paths; Sonnet-parent arms compare the working tree with main.
+
 ## 0.23.0
 
 Ships 0.21.0 and 0.22.0 below, which were never released on their own.
