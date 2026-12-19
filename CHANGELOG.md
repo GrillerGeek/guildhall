@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.23.0 — Unreleased
+## 0.23.0
+
+Ships 0.21.0 and 0.22.0 below, which were never released on their own.
 
 - Add a doc consistency check to `/quest` feature mode, before RED. Mordain compares the spec with the IDD documents it was derived from. It checks the copied Expectations against their files, each edge case against its own description, and the Product's decisions and glossary against the spec, including decisions no spec repeats. It also checks the Product against itself. The spec is corrected through `docs-writer` before tests are written. Conflicts in higher-ranked documents go to the user as open items. Every disagreement is recorded in the plan and reported at quest close. In three runs of the Shed v3 eval task, an Opus parent already did this without being told to (15 of 15 planted conflicts reported, against 13 of 15 for plain Claude Code). Writing it down keeps the behavior from depending on the parent model.
 - Settle an unclear Expectation from the documents above the spec, or ask the user, instead of routing it to `spec-reviewer`, which reviews finished output against a spec.
@@ -9,7 +11,7 @@
 - Judge a gate by its own output, not by the exit status of a command that also carries a progress update, since a refused update exits 2.
 - Eval harness: a grep of any directory above the implementation counts as reading it; resume counts what rate-limited runs already spent; the dashboard shows the known-risk verdicts.
 
-## 0.22.0 — Unreleased
+## 0.22.0 — shipped in 0.23.0
 
 - Write rules as plain statements with their reasons: remove capitalized emphasis (MUST, NEVER, ONLY, Do NOT and similar) from `/quest` and every agent prompt. No rule was added or dropped.
 - Remove the prose `EFFORT:` lines from agent prompts. They set nothing; a real effort setting would change cost and is left for its own measured change.
@@ -18,7 +20,7 @@
 - Remove the "more than 3× a comparable quest" cost rule: Mordain cannot see token cost, so it could not apply it.
 - Remove stale model tuning notes (an Opus 5 recommendation for Mordain's seat, "literal interpretation" reasoning for the handoff template).
 
-## 0.21.0 — Unreleased
+## 0.21.0 — shipped in 0.23.0
 
 - Stop dispatching `model-echo` on every quest; it runs only when the user asks for a model diagnostic. Its reply was never evidence of the executing model.
 - Batch progress-record updates: one `progress.py` chain per handoff, attached to a command Mordain is already running, instead of a standalone turn per event. Every Mordain turn re-reads the whole quest context, so these turns were the largest avoidable cost in measured runs.
