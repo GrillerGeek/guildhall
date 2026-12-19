@@ -32,6 +32,12 @@ class PortableTests(unittest.TestCase):
         self.assertIn('baseline-to-current-worktree evidence', role)
         self.assertNotIn('the diff Mordain names (base + HEAD SHAs', role)
 
+    def test_portable_vera_reads_only_ui_implementation(self):
+        build(self.root)
+        role = (self.root/DEST/'references/roles/ui-test-author.md').read_text()
+        self.assertIn('you may read UI implementation code', role)
+        self.assertNotIn('you may read implementation code', role)
+
     def test_roles_link_the_craft_skills_they_preload(self):
         build(self.root)
         for role in ('test-author', 'docs-writer', 'security-reviewer'):
