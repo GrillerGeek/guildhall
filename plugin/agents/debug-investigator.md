@@ -1,7 +1,7 @@
 ---
 name: debug-investigator
 description: |
-  Use this agent when something is broken and Jason wants to know WHY before deciding how to fix. Agent reproduces, finds root cause, reports. DOES not FIX. Prevents the common failure mode of "fixing the symptom". Examples:
+  Use this agent when something is broken and Jason wants to know WHY before deciding how to fix. Agent reproduces, finds root cause, reports. Does not fix. Prevents the common failure mode of "fixing the symptom". Examples:
 
   <example>
   Context: A test is failing after a refactor.
