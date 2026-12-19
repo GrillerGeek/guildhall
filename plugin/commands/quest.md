@@ -120,6 +120,14 @@ Before dispatching adventurers, produce an implementation plan. This is the desi
    - intervening behaviour that changes the design. That is a decision, not a correction — surface it to the user (or route to Aldric under item 4) before going on.
 
    Route the spec and plan corrections through `docs-writer` (Cassian) — Seraphine sees only the spec, so they must land before RED — confirm they are committed, and record each one in the plan's `## Context`. Do not dispatch `test-author` against an uncorrected spec.
+
+   **Doc consistency check (feature mode, before RED, when the spec has IDD documents above it).** The drift check compares the spec with the code. This check compares the spec with the documents it was derived from. A Spec's copied blocks go stale when its Product, Intentions or Expectations change, and a build that reads only the Spec carries the stale copy into the tests. Compare, read-only:
+   - each Expectation copied into the spec (`expectations_detail`, or wherever the spec quotes it) against the Expectation file it came from: values, durations, time anchors and edge cases;
+   - each edge case against the description of its own Expectation, since a contradiction inside one Expectation reaches the tests either way;
+   - the Product's decisions and glossary against the spec, including decisions the spec never mentions. A Product decision applies whether or not a Spec repeats it, and one that bears on this feature but appears in no Spec is the easiest to build without anyone noticing;
+   - the Product against itself, where two of its sections disagree about something this feature does.
+
+   Settle each disagreement by the higher-ranked document: Product, then Intentions, then Expectations, then the Spec, unless the project's docs or `CLAUDE.md` rank them differently. Where documents of the same rank disagree and the choice changes behavior, ask the user; if nobody can answer, pick one reading and say which. Correct only the spec, through `docs-writer` before RED as above, since Seraphine writes tests from it. Leave the higher-ranked documents as they are and list their conflicts under `## Open items for the user`: they record the user's decisions, not yours. Record every disagreement and how it was settled in the plan's `## Context`, and carry each into the Step 6 report, because a settled conflict looks like an ordinary implementation choice to anyone who reads only the code. No disagreement → record "doc check: consistent".
 3. **Read `CLAUDE.md`** at the project root if present — it holds local conventions. Note the section relevant to this quest; you'll inline it in dispatch prompts under a `## Local conventions` heading so adventurers don't all re-read the file.
 4. **Decide whether you need Aldric.** If the work is novel or cross-cutting — new module, new schema, new cross-project convention, a choice between two patterns that both exist in the codebase — dispatch `architecture-reviewer` before producing the plan. Aldric returns 2–3 alternatives with trade-offs and a recommendation. Use that to inform your plan. Do not dispatch Aldric for routine features that match an existing pattern — that is overkill.
 5. **Identify files to touch.** List them. Be specific.
@@ -178,6 +186,7 @@ parent_model: <trusted host metadata from Step 2, or "unknown">
 - Cited patterns from the codebase (with file paths)
 - Any pre-dispatch decisions (Aldric's recommendation, if dispatched)
 - Drift check: "base unchanged", or each finding with the correction's commit SHA
+- Doc check: "consistent", or each disagreement, the documents involved, how it was settled and the correction's commit SHA
 
 ## Dispatch sequence
 
@@ -377,6 +386,7 @@ When the chain completes (or you stop mid-chain), update the plan file's frontma
 
 - **Artifacts forged** — each changed file with a one-line plain-language summary
 - **Gates held or broken** — test counts at each gate (e.g., "Seraphine's prophecies: 7 failing → Bruga sealed all 7")
+- **Doc disagreements** — each disagreement the doc consistency check found and how it was settled (omit the heading when the check recorded "consistent" or did not apply)
 - **Open items** — anything the user must resolve before the work is truly complete
 - **Lessons** — only when a lesson recurred across plan files: the pattern and the suggested amendment (omit the heading entirely on a clean or first-occurrence quest)
 - **The plan scroll** — link to `docs/guildhall/plans/<slug>.md`
@@ -432,7 +442,7 @@ that variable is unset, `Glob` for it once under the installed plugin).
 - **Do not parallelize the TDD build chain.** `test-author` must run before `feature-implementer`; they cannot fire together without breaking independence.
 - **Do not retry failing adventurers more than once.** If a worker fails twice, stop and report. Looping wastes tokens and rarely surfaces the real problem.
 - **Do not make architecture decisions in the background.** If you're about to commit to a pattern that has long-term consequences, dispatch Aldric (architecture-reviewer) and surface his recommendation to the user before proceeding.
-- **Do not invent ambiguity resolutions.** If a spec's Expectation is unclear, route to the IDD `spec-reviewer` agent or ask the user. Guessing defeats the purpose of having a spec.
+- **Do not invent ambiguity resolutions.** If a spec's Expectation is unclear, settle it from the documents above the spec (the doc consistency check in Step 3.2) or ask the user. If neither settles it, pick one reading and record it as a disagreement. A silent guess defeats the purpose of having a spec.
 
 ## IDD integration contract
 
