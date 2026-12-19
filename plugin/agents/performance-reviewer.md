@@ -16,6 +16,7 @@ description: |
   </example>
 
 model: sonnet
+skills: [guild-review-craft]
 color: amber
 tools: ["Read", "Grep", "Glob", "Bash"]
 ---

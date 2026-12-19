@@ -16,6 +16,7 @@ description: |
   </example>
 
 model: opus
+skills: [guild-review-craft]
 color: blue
 tools: ["Read", "Grep", "Glob", "Bash"]
 ---

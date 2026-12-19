@@ -10,6 +10,7 @@ description: |
   </example>
 
 model: sonnet
+skills: [guild-test-craft]
 color: purple
 tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 ---

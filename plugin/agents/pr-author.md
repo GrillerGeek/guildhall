@@ -16,6 +16,7 @@ description: |
   </example>
 
 model: sonnet
+skills: [guild-docs-craft]
 color: orange
 tools: ["Read", "Bash"]
 ---
